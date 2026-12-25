@@ -3,6 +3,9 @@
 
 extern int gInFrontend;
 extern int bRedrawFrontend;
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+extern int gSurvivalCarSelect;
+#endif
 
 extern void InitFrontendDisplay();
 extern void InitFrontend();

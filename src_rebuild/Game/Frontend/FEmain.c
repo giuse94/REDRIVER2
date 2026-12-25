@@ -684,6 +684,9 @@ int lastCutCity = -1;
 int lastCity = -1;
 int currMission = -1;
 int missionSetup = 0;
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+int gSurvivalCarSelect = 0;
+#endif
 
 char* ScreenNames[12] = { 0 };
 
@@ -1345,6 +1348,28 @@ void LoadFrontendScreens(int full)
 		PsxScreens[40].userFunctionNum = 24;		// MiniCarsOnOffScreen
 		PsxScreens[40].buttons[0].var = FE_MAKEVAR(15, 1);
 		PsxScreens[40].buttons[1].var = FE_MAKEVAR(15, 0);
+#endif
+
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+		if (gSurvivalCarSelect)
+		{
+			// clone city select screen (11) for Survival so Quick Chase is unaffected
+			PsxScreens[41] = PsxScreens[11];
+
+			for (int j = 0; j < PsxScreens[41].numButtons; j++)
+			{
+				PsxScreens[41].buttons[j].action = FE_MAKEVAR(BTN_NEXT_SCREEN, 14); // CarSelectScreen
+			}
+
+			for (int j = 0; j < PsxScreens[5].numButtons; j++)
+			{
+				if (PsxScreens[5].buttons[j].var == FE_MAKEVAR(2, GAME_SURVIVAL))
+				{
+					PsxScreens[5].buttons[j].action = FE_MAKEVAR(BTN_NEXT_SCREEN, 41);
+					break;
+				}
+			}
+		}
 #endif
 	}
 #endif
@@ -2283,6 +2308,28 @@ int CarSelectScreen(int bSetup)
 				CarAvailability[3][i] = unlocked;
 			}
 		}
+
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+		if (gSurvivalCarSelect && GameType == GAME_SURVIVAL)
+		{
+			for (int i = 4; i < 10; i++)
+			{
+#if USE_PC_FILESYSTEM
+				extern int gContentOverride;
+				if (i == 8)
+					CarAvailability[0][i] = gContentOverride && FileExists("LEVELS\\CHICAGO\\CARMODEL_11_clean.MDL");
+				else
+					CarAvailability[0][i] = 1;
+#else
+				if (i != 8)
+					CarAvailability[0][i] = 1;
+#endif
+				CarAvailability[1][i] = 1;
+				CarAvailability[2][i] = 1;
+				CarAvailability[3][i] = 1;
+			}
+		}
+#endif
 
 #ifdef PSX
 		if (currPlayer != 1) 

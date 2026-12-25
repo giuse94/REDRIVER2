@@ -23,6 +23,9 @@
 #ifdef FEAT_TANNER_SAY_HEY_ON_ENTER_CAR
 #include "C/pedest.h"
 #endif
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+#include "Frontend/FEmain.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -590,6 +593,9 @@ int main(int argc, char** argv)
 		ini_sget(config, "game", "overrideContent", "%d", &gContentOverride);
 #ifdef FEAT_TANNER_SAY_HEY_ON_ENTER_CAR
 		ini_sget(config, "game", "alwaysSayHeyOnEnterCar", "%d", &gAlwaysSayHeyOnEnterCar);
+#endif
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+		ini_sget(config, "game", "survivalCarSelect", "%d", &gSurvivalCarSelect);
 #endif
 		
 	
