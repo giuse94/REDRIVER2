@@ -48,6 +48,11 @@ COP_DATA gCopData = {
 int speed1[] = { 203, 210, 217 };
 int speed2[] = { 238, 266, 294 };
 
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+int gSurvivalCopTweaks = 0;
+SURVIVAL_COP_SETTINGS gSurvivalCopSettings = { 2, 4596, 4596, 1024, 0, 1, 1, 1 };
+#endif
+
 int numRoadblockCars = 0;
 int roadblockCount = 0;
 int copsAreInPursuit = 0;
@@ -285,12 +290,26 @@ void InitCops(void)
 	}
 	else if (GameType == GAME_SURVIVAL)
 	{
-		gCopRespawnTime = 0;
-		gCopDesiredSpeedScale = 4596;
-		gCopMaxPowerScale = 4596;
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+		if (gSurvivalCopTweaks)
+		{
+			gCopRespawnTime = gSurvivalCopSettings.respawnTime;
+			gCopDesiredSpeedScale = gSurvivalCopSettings.speedScale;
+			gCopMaxPowerScale = gSurvivalCopSettings.powerScale;
+
+			gCopData.autoMaxPowerScaleLimit = gSurvivalCopSettings.felonyScaleLimit;
+			gCopData.autoDesiredSpeedScaleLimit = gSurvivalCopSettings.felonyScaleLimit;
+		}
+		else
+#endif
+		{
+			gCopRespawnTime = 0;
+			gCopDesiredSpeedScale = 4596;
+			gCopMaxPowerScale = 4596;
 	
-		gCopData.autoMaxPowerScaleLimit = 1024;
-		gCopData.autoDesiredSpeedScaleLimit = 1024;
+			gCopData.autoMaxPowerScaleLimit = 1024;
+			gCopData.autoDesiredSpeedScaleLimit = 1024;
+		}
 	}
 	else
 	{
@@ -773,7 +792,11 @@ void ControlCopDetection(void)
 	else
 		player_position_known = 2;
 
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+	CopsCanSeePlayer = (GameType == GAME_SURVIVAL) && (!gSurvivalCopTweaks || gSurvivalCopSettings.alwaysSpotted);
+#else
 	CopsCanSeePlayer = (GameType == GAME_SURVIVAL);
+#endif
 
 	minDistanceToPlayer = UINT_MAX;
 

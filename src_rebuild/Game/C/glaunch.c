@@ -17,6 +17,9 @@
 #include "cutrecorder.h"
 
 #include "Frontend/FEmain.h"
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+#include "cop_ai.h"
+#endif
 
 struct MISSION_STEP
 {
@@ -230,7 +233,11 @@ void State_GameStart(void* param)
 
 			break;
 		case GAME_SURVIVAL:
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+			gCopDifficultyLevel = gSurvivalCopTweaks ? gSurvivalCopSettings.difficulty : 2;
+#else
 			gCopDifficultyLevel = 2;
+#endif
 
 			if (NumPlayers == 1)
 				gCurrentMissionNumber = 292;

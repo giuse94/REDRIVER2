@@ -7,6 +7,9 @@
 #include "C/system.h"
 #include "C/glaunch.h"
 #include "C/mission.h"
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+#include "C/cop_ai.h"
+#endif
 #include "C/time.h"
 #include "C/loadsave.h"
 #include "C/pad.h"
@@ -294,12 +297,18 @@ struct PSXBUTTON
 	char Name[32];
 };
 
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+#define MAX_FE_BUTTONS 10
+#else
+#define MAX_FE_BUTTONS 8
+#endif
+
 struct PSXSCREEN
 {
 	u_char index;
 	u_char numButtons;
 	u_char userFunctionNum;
-	PSXBUTTON buttons[8];
+	PSXBUTTON buttons[MAX_FE_BUTTONS];
 };
 
 // #define USE_EMBEDDED_FRONTEND_SCREENS
@@ -317,6 +326,8 @@ enum FEButtonAction
 
 #ifdef USE_EMBEDDED_FRONTEND_SCREENS
 #include "FEscreens.inc"
+#elif defined(FEAT_SURVIVAL_COP_TWEAKS)
+PSXSCREEN PsxScreens[43];
 #else
 PSXSCREEN PsxScreens[42];
 #endif
@@ -379,6 +390,9 @@ int UserReplaySelectScreen(int bSetup);
 int TimeOfDaySelectScreen(int bSetup);
 int DemoScreen(int bSetup);
 int MiniCarsOnOffScreen(int bSetup);
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+int SurvivalCopTweaksScreen(int bSetup);
+#endif
 
 screenFunc fpUserFunctions[] = {
 	CentreScreen,
@@ -404,7 +418,10 @@ screenFunc fpUserFunctions[] = {
 	UserReplaySelectScreen,
 	TimeOfDaySelectScreen,
 	DemoScreen,
-	MiniCarsOnOffScreen
+	MiniCarsOnOffScreen,
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+	SurvivalCopTweaksScreen,
+#endif
 };
 
 char* gfxNames[4] = {
@@ -653,6 +670,9 @@ enum MenuSelectScreens
 	SCREEN_CUTSCENE,
 	SCREEN_SCORES,
 	SCREEN_TIMEOFDAY,
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+	SCREEN_SURVIVAL_COP_TWEAKS,
+#endif
 };
 
 MenuSelectScreens iScreenSelect = SCREEN_NONE;
@@ -1043,7 +1063,11 @@ void DrawButton(PSXBUTTON* pBtn, int i)
 			if (iScreenSelect == SCREEN_MISSION && (i == 0 || i == 5) ||
 				iScreenSelect == SCREEN_CAR && (i == 0 || i == 2) ||
 				iScreenSelect == SCREEN_CUTSCENE && (i == 0 || i == 2) ||
-				iScreenSelect == SCREEN_TIMEOFDAY && i == 2)				// [A]
+				iScreenSelect == SCREEN_TIMEOFDAY && i == 2
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+				|| iScreenSelect == SCREEN_SURVIVAL_COP_TWEAKS && i == 8
+#endif
+				)				// [A]
 			{
 				FEPrintString(pBtn->Name, pBtn->x * 2 + pBtn->w, pBtn->y, 4, 124, 108, 40);
 			}
@@ -1350,24 +1374,41 @@ void LoadFrontendScreens(int full)
 		PsxScreens[40].buttons[1].var = FE_MAKEVAR(15, 0);
 #endif
 
-#ifdef FEAT_SURVIVAL_CAR_SELECT
-		if (gSurvivalCarSelect)
+#if defined(FEAT_SURVIVAL_CAR_SELECT) || defined(FEAT_SURVIVAL_COP_TWEAKS)
 		{
-			// clone city select screen (11) for Survival so Quick Chase is unaffected
-			PsxScreens[41] = PsxScreens[11];
-
-			for (int j = 0; j < PsxScreens[41].numButtons; j++)
+			int survivalCarSelectOn = 0;
+			int survivalCopTweaksOn = 0;
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+			survivalCarSelectOn = gSurvivalCarSelect;
+#endif
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+			survivalCopTweaksOn = gSurvivalCopTweaks;
+#endif
+			if (survivalCarSelectOn || survivalCopTweaksOn)
 			{
-				PsxScreens[41].buttons[j].action = FE_MAKEVAR(BTN_NEXT_SCREEN, 14); // CarSelectScreen
-			}
+				int nextAfterCity = survivalCopTweaksOn ? 42 : 14;
 
-			for (int j = 0; j < PsxScreens[5].numButtons; j++)
-			{
-				if (PsxScreens[5].buttons[j].var == FE_MAKEVAR(2, GAME_SURVIVAL))
+				// clone city select screen (11) for Survival so Quick Chase is unaffected
+				PsxScreens[41] = PsxScreens[11];
+
+				for (int j = 0; j < PsxScreens[41].numButtons; j++)
 				{
-					PsxScreens[5].buttons[j].action = FE_MAKEVAR(BTN_NEXT_SCREEN, 41);
-					break;
+					PsxScreens[41].buttons[j].action = FE_MAKEVAR(BTN_NEXT_SCREEN, nextAfterCity);
 				}
+
+				for (int j = 0; j < PsxScreens[5].numButtons; j++)
+				{
+					if (PsxScreens[5].buttons[j].var == FE_MAKEVAR(2, GAME_SURVIVAL))
+					{
+						PsxScreens[5].buttons[j].action = FE_MAKEVAR(BTN_NEXT_SCREEN, 41);
+						break;
+					}
+				}
+
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+				if (survivalCopTweaksOn)
+					PsxScreens[42].userFunctionNum = 25;	// SurvivalCopTweaksScreen
+#endif
 			}
 		}
 #endif
@@ -3936,8 +3977,8 @@ int BuildButtonsVertical(int count, int xStart, int yStart)
 {
 	int numButtons = count;
 
-	if (numButtons > 8)
-		numButtons = 8;
+	if (numButtons > MAX_FE_BUTTONS)
+		numButtons = MAX_FE_BUTTONS;
 
 	for (int i = 0; i < numButtons; i++)
 	{
@@ -4181,6 +4222,215 @@ int TimeOfDaySelectScreen(int bSetup)
 
 	return 0;
 }
+
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+static const char* sDiffNames[3] = { "Easy", "Medium", "Hard" };
+static const int sScaleVals[6] = { 2048, 2662, 3276, 3686, 4096, 4596 };
+static const char* sScaleNames[6] = { "50%", "65%", "80%", "90%", "100%", "112%" };
+static const int sFelonyVals[3] = { 0, 512, 1024 };
+static const char* sFelonyNames[3] = { "Off", "Half", "Normal" };
+static const int sRespawnVals[4] = { 0, 160, 320, 640 };
+static const char* sRespawnNames[4] = { "Instant", "Short", "Normal", "Long" };
+static const char* sToggleNames[2] = { "Off", "On" };
+
+static const char* sCopTweakLabels[8] = {
+	"Cop Difficulty:",
+	"Speed Scale:",
+	"Power Scale:",
+	"Felony Scaling:",
+	"Respawn Delay:",
+	"Always Ram:",
+	"Immortal Cops:",
+	"Always Spotted:"
+};
+
+static int FindIntIndex(const int* arr, int count, int value, int fallback)
+{
+	for (int i = 0; i < count; i++)
+	{
+		if (arr[i] == value)
+			return i;
+	}
+	return fallback;
+}
+
+static int WrapIndex(int idx, int dir, int count)
+{
+	idx += dir;
+	if (idx < 0)
+		idx += count;
+	else if (idx >= count)
+		idx -= count;
+	return idx;
+}
+
+int SurvivalCopTweaksScreen(int bSetup)
+{
+	int i, dir;
+	int carSelectOn = 0;
+
+#ifdef FEAT_SURVIVAL_CAR_SELECT
+	carSelectOn = gSurvivalCarSelect;
+#endif
+
+	if (bSetup)
+	{
+		int numButtons;
+
+		bDrawExtra = 0;
+		LoadBackgroundFile("DATA\\GFX.RAW");
+
+		numButtons = BuildButtonsVertical(9, 168, 148);
+
+		for (i = 0; i < numButtons; i++)
+		{
+			PSXBUTTON& btn = pCurrScreen->buttons[i];
+
+			if (i == 8)
+			{
+				btn.y = 364;
+				btn.s_y = 364;
+				if (carSelectOn)
+				{
+					strcpy(btn.Name, "Continue");
+					btn.action = FE_MAKEVAR(BTN_NEXT_SCREEN, 14); // CarSelectScreen
+				}
+				else
+				{
+					strcpy(btn.Name, "Start Game");
+					btn.action = FE_MAKEVAR(BTN_START_GAME, 0);
+				}
+			}
+			else
+			{
+				strcpy(btn.Name, sCopTweakLabels[i]);
+				btn.x -= 80;
+				btn.y = 148 + i * 26;
+				btn.s_y = btn.y;
+				btn.l = 0;
+				btn.r = 0;
+			}
+		}
+
+		pNewButton = &pCurrScreen->buttons[8];
+		iScreenSelect = SCREEN_SURVIVAL_COP_TWEAKS;
+
+		return 0;
+	}
+
+	{
+		int speedIdx = FindIntIndex(sScaleVals, 6, gSurvivalCopSettings.speedScale, 5);
+		int powerIdx = FindIntIndex(sScaleVals, 6, gSurvivalCopSettings.powerScale, 5);
+		int felonyIdx = FindIntIndex(sFelonyVals, 3, gSurvivalCopSettings.felonyScaleLimit, 2);
+		int respawnIdx = FindIntIndex(sRespawnVals, 4, gSurvivalCopSettings.respawnTime, 0);
+		int diffIdx = (gSurvivalCopSettings.difficulty >= 0 && gSurvivalCopSettings.difficulty < 3) ? gSurvivalCopSettings.difficulty : 2;
+
+		const char* values[8] = {
+			sDiffNames[diffIdx],
+			sScaleNames[speedIdx],
+			sScaleNames[powerIdx],
+			sFelonyNames[felonyIdx],
+			sRespawnNames[respawnIdx],
+			sToggleNames[gSurvivalCopSettings.batterPlayer ? 1 : 0],
+			sToggleNames[gSurvivalCopSettings.immortal ? 1 : 0],
+			sToggleNames[gSurvivalCopSettings.alwaysSpotted ? 1 : 0]
+		};
+
+		for (i = 0; i < 8; i++)
+		{
+			FEPrintString((char*)values[i], 590, pCurrScreen->buttons[i].y, 4, 128, 128, 128);
+		}
+	}
+
+	if (feNewPad & MPAD_TRIANGLE)
+	{
+		FESound(0);
+		bDoneAllready = 1;
+#ifdef PSX
+		LoadBackgroundFile("DATA\\GFX.RAW");
+		bDrawExtra = 0;
+#else
+		LoadBackgroundFile("DATA\\CITYBACK.RAW");
+
+		if (loaded[0] == -1)
+		{
+			SetupExtraPoly("DATA\\CITY.RAW", currCity, 0);
+		}
+		else
+		{
+			bDrawExtra = 1;
+
+			RECT16 rect = extraRect;
+			LoadImage(&rect, (u_long*)(_frontend_buffer + currCity * 0x8000));
+			DrawSync(0);
+		}
+#endif
+		iScreenSelect = SCREEN_NONE;
+		return 0;
+	}
+
+	dir = 0;
+	if (feNewPad & MPAD_D_LEFT)
+		dir = -1;
+	else if (feNewPad & MPAD_D_RIGHT)
+		dir = 1;
+
+	if (dir != 0)
+	{
+		i = pCurrButton - pCurrScreen->buttons;
+
+		switch (i)
+		{
+			case 0:
+				gSurvivalCopSettings.difficulty = WrapIndex(gSurvivalCopSettings.difficulty, dir, 3);
+				FESound(3);
+				break;
+			case 1:
+			{
+				int idx = WrapIndex(FindIntIndex(sScaleVals, 6, gSurvivalCopSettings.speedScale, 5), dir, 6);
+				gSurvivalCopSettings.speedScale = sScaleVals[idx];
+				FESound(3);
+				break;
+			}
+			case 2:
+			{
+				int idx = WrapIndex(FindIntIndex(sScaleVals, 6, gSurvivalCopSettings.powerScale, 5), dir, 6);
+				gSurvivalCopSettings.powerScale = sScaleVals[idx];
+				FESound(3);
+				break;
+			}
+			case 3:
+			{
+				int idx = WrapIndex(FindIntIndex(sFelonyVals, 3, gSurvivalCopSettings.felonyScaleLimit, 2), dir, 3);
+				gSurvivalCopSettings.felonyScaleLimit = sFelonyVals[idx];
+				FESound(3);
+				break;
+			}
+			case 4:
+			{
+				int idx = WrapIndex(FindIntIndex(sRespawnVals, 4, gSurvivalCopSettings.respawnTime, 0), dir, 4);
+				gSurvivalCopSettings.respawnTime = sRespawnVals[idx];
+				FESound(3);
+				break;
+			}
+			case 5:
+				gSurvivalCopSettings.batterPlayer ^= 1;
+				FESound(3);
+				break;
+			case 6:
+				gSurvivalCopSettings.immortal ^= 1;
+				FESound(3);
+				break;
+			case 7:
+				gSurvivalCopSettings.alwaysSpotted ^= 1;
+				FESound(3);
+				break;
+		}
+	}
+
+	return 0;
+}
+#endif
 
 int DemoScreen(int bSetup)
 {

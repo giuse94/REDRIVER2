@@ -12,6 +12,23 @@ extern COP_DATA gCopData;
 extern COP_SIGHT_DATA copSightData;
 extern VECTOR roadblockLoc;
 
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+typedef struct SURVIVAL_COP_SETTINGS
+{
+	int difficulty;       // 0 = Easy, 1 = Medium, 2 = Hard (default 2)
+	int speedScale;       // 2048..4596 (default 4596)
+	int powerScale;       // 2048..4596 (default 4596)
+	int felonyScaleLimit; // 0, 512, 1024 (default 1024)
+	int respawnTime;      // 0, 160, 320, 640 frames (default 0)
+	int batterPlayer;     // 0 = Off, 1 = On (default 1)
+	int immortal;         // 0 = Off, 1 = On (default 1)
+	int alwaysSpotted;    // 0 = Off, 1 = On (default 1)
+} SURVIVAL_COP_SETTINGS;
+
+extern int gSurvivalCopTweaks;
+extern SURVIVAL_COP_SETTINGS gSurvivalCopSettings;
+#endif
+
 extern int numRoadblockCars;
 extern int roadblockCount;
 extern int copsAreInPursuit;

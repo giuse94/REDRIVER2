@@ -26,6 +26,9 @@
 #ifdef FEAT_SURVIVAL_CAR_SELECT
 #include "Frontend/FEmain.h"
 #endif
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+#include "C/cop_ai.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -596,6 +599,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_SURVIVAL_CAR_SELECT
 		ini_sget(config, "game", "survivalCarSelect", "%d", &gSurvivalCarSelect);
+#endif
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+		ini_sget(config, "game", "survivalCopTweaks", "%d", &gSurvivalCopTweaks);
 #endif
 		
 	
