@@ -1268,7 +1268,13 @@ int FilterFrameTime()
 
 	// always stay 30 FPS (2 vblanks)
 	if (VSync(-1) - frame < 2)
+	{
+#if defined(FEAT_LOW_CPU_WAIT) && !defined(PSX)
+		// callers retry in a loop, so let the CPU rest
+		PsyX_IdleWait();
+#endif
 		return 0;
+	}
 
 	frame = VSync(-1);
 
