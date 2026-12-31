@@ -15,6 +15,9 @@
 #include "pad.h"
 #include "draw.h"
 #include "pause.h"
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+#include "overmap.h"
+#endif
 
 char gDataFolder[32] = "DRIVER2\\";
 
@@ -644,7 +647,16 @@ void SwapDrawBuffers(void)
 
 	PutDispEnv(&current->disp);
 	PutDrawEnv(&current->draw);
+
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+	// the map is already drawn and hides everything else
+	if (!gFullscreenMapDrawn)
+#endif
 	DrawOTag((u_long*)(current->ot + OTSIZE-1));
+
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+	gFullscreenMapDrawn = 0;
+#endif
 
 	if ((FrameCnt & 1) != 0)
 	{

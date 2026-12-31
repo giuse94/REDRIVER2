@@ -21,6 +21,11 @@ extern void DrawCopIndicators(void);
 extern void DrawOverheadMap(); // 0x00016D14
 extern void DrawFullscreenMap();
 
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+extern int gFastFullscreenMap;		// draw the fullscreen map with less work for the GPU
+extern int gFullscreenMapDrawn;		// the map covers all of this frame, the 3D scene is not needed
+#endif
+
 extern u_int Long2DDistance(VECTOR *pPoint1, VECTOR *pPoint2); // 0x00016C0C
 
 #endif

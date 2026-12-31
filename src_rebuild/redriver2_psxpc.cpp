@@ -32,6 +32,9 @@
 #ifdef FEAT_NAVIGATOR
 #include "C/navigator.h"
 #endif
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+#include "C/overmap.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -587,6 +590,9 @@ int main(int argc, char** argv)
 		ini_sget(config, "render", "vsync", "%d", &g_cfg_swapInterval);
 #ifdef FEAT_LOW_CPU_WAIT
 		ini_sget(config, "render", "lowCpuWait", "%d", &g_cfg_lowCpuWait);
+#endif
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+		ini_sget(config, "render", "fastFullscreenMap", "%d", &gFastFullscreenMap);
 #endif
 		ini_sget(config, "render", "pgxpTextureMapping", "%d", &g_cfg_pgxpTextureCorrection);
 		ini_sget(config, "render", "pgxpZbuffer", "%d", &g_cfg_pgxpZBuffer);

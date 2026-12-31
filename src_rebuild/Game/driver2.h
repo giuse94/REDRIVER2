@@ -47,6 +47,7 @@
 #define FEAT_LOW_CPU_WAIT
 #ifndef PSX
 #define FEAT_NAVIGATOR
+#define FEAT_FAST_FULLSCREEN_MAP
 #endif
 #endif
 

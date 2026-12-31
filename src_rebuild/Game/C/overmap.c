@@ -91,6 +91,11 @@ static unsigned short MapTPage = 0;
 
 static int gUseRotatedMap = 0;
 
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+int gFastFullscreenMap = 1;
+int gFullscreenMapDrawn = 0;
+#endif
+
 int gMapXOffset = 249;
 int gMapYOffset = 181;
 
@@ -1655,6 +1660,23 @@ void DrawFullscreenMap(void)
 	prevback = NULL;
 #endif
 
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+	if (gFastFullscreenMap)
+	{
+		// black background as on PSX, sides of wide displays included
+		polys = (TILE*)current->primptr;
+
+		setTile(polys);
+		setRGB0(polys, 0, 0, 0);
+		setXY0(polys, -500, 0);
+		setWH(polys, 1320, 256);
+
+		DrawPrim(polys);
+
+		gFullscreenMapDrawn = 1;
+	}
+#endif
+
 	ntiles = 0;
 	
 	for(x = 0; x < width; x++)
@@ -1749,7 +1771,15 @@ void DrawFullscreenMap(void)
 				prevback = back;
 
 			// draw if map tiles are filled or we reached horizontal end
-			if ((ntiles & 15) == 0 || x == width - 1 || y == height - 1)
+			int drawTiles = (ntiles & 15) == 0 || x == width - 1 || y == height - 1;
+
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+			// every upload is expensive, so wait for all 16 tiles. The rest is drawn after the loop
+			if (gFastFullscreenMap)
+				drawTiles = (ntiles & 15) == 15;
+#endif
+
+			if (drawTiles)
 			{
 				// upload map to GPU
 				DrawSync(0);
@@ -1764,6 +1794,18 @@ void DrawFullscreenMap(void)
 #endif
 		}
 	}
+
+#ifdef FEAT_FAST_FULLSCREEN_MAP
+	if (gFastFullscreenMap && (ntiles & 15) != 0)
+	{
+		DrawSync(0);
+
+		while (prevback <= back)
+			DrawPrim(prevback++);
+
+		DrawSync(0);
+	}
+#endif
 
 	target.vx = 160;
 	target.vz = 128;
