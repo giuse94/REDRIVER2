@@ -4037,3 +4037,54 @@ void MultiCarEvent(MS_TARGET* target)
 	//firstEvent->next = first; // [A] bug fix
 	multiCar.event[multiCar.count - 1].next = first;
 }
+
+#ifdef FEAT_NAVIGATOR
+// solid things that are not a part of the map: doors, gates and trains on the ground
+int GetEventObstacle(int index, XZPAIR* min, XZPAIR* max)
+{
+	FixedEvent* fixed;
+	int count;
+
+	switch (GameLevel)
+	{
+		case 0:
+			fixed = chicagoDoor;
+			count = sizeof(chicagoDoor) / sizeof(FixedEvent);
+			break;
+		case 1:
+			fixed = havanaFixed;
+			count = sizeof(havanaFixed) / sizeof(FixedEvent);
+			break;
+		case 2:
+			fixed = vegasDoor;
+			count = sizeof(vegasDoor) / sizeof(FixedEvent);
+			break;
+		default:
+			fixed = rioDoor;
+			count = sizeof(rioDoor) / sizeof(FixedEvent);
+	}
+
+	if (index < count)
+	{
+		min->x = fixed[index].position.vx - 1024;
+		max->x = fixed[index].position.vx + 1024;
+		min->z = fixed[index].position.vz - 1024;
+		max->z = fixed[index].position.vz + 1024;
+
+		return 1;
+	}
+
+	if (GameLevel == 2 && index == count)
+	{
+		// railway, the train goes along Z axis
+		min->x = VegasTrainData[4] - 512;
+		max->x = VegasTrainData[4] + 512;
+		min->z = VegasTrainData[5];
+		max->z = VegasTrainData[3];
+
+		return 1;
+	}
+
+	return 0;
+}
+#endif // FEAT_NAVIGATOR

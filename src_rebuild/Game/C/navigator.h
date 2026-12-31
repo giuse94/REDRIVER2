@@ -4,7 +4,7 @@
 #ifdef FEAT_NAVIGATOR
 
 extern int gNavigator;			// show the route to the mission target on the minimap
-extern int gNavigatorOffRoad;	// allow off-road shortcuts. Not implemented yet, has no effect
+extern int gNavigatorOffRoad;	// also go over open ground, see navshortcuts.c
 
 extern void NavigatorReset(void);
 extern void DrawNavigatorRoute(int mapScale);

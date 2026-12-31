@@ -60,6 +60,10 @@
 #include "state.h"
 #include "cutrecorder.h"
 
+#ifdef FEAT_NAVIGATOR
+#include "navshortcuts.h"
+#endif
+
 int levelstartpos[8][4] = {
 	{ 4785, -1024, -223340, 0},
 	{ -223276, 2048, -235167, 0},
@@ -431,6 +435,10 @@ void LoadGameLevel(void)
 	ProcessLumps(malloc_lump + 8, (nsectors * CDSECTOR_SIZE));	
 
 	SpoolLumpOffset = citylumps[GameLevel][CITYLUMP_SPOOL].x;
+
+#ifdef FEAT_NAVIGATOR
+	NavigatorLoadShortcuts();
+#endif
 
 	//Init_Reflection_Mapping();	// [A] I know that this is obsolete and used NOWHERE
 	InitDebrisNames();

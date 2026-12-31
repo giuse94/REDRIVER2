@@ -3,6 +3,8 @@
 #ifdef FEAT_NAVIGATOR
 
 #include "navigator.h"
+#include "navgraph.h"
+#include "navshortcuts.h"
 #include "camera.h"
 #include "dr2roads.h"
 #include "mission.h"
@@ -21,27 +23,28 @@
 //	end 1 - connected through ConnectIdx[2] and [3]
 // Position along the road goes from 0 (at end 1) to road length (at end 0).
 //
+// Off-road shortcuts start and end somewhere on the roads. Every such place has two nodes, one for
+// each driving direction, so turns to the shortcut and back to the road have the right cost:
+//	direction 0 - along the road
+//	direction 1 - back
+//
 // This code must only read the game state, otherwise it would break replays.
 
-#define NAV_MAX_ROADS		2048		// the biggest city has 930
-#define NAV_MAX_NODES		(NAV_MAX_ROADS * 2)
 #define NAV_MAX_EDGES		24576
-#define NAV_MAX_POINTS		2048
+#define NAV_MAX_POINTS		4096
+#define NAV_MAX_HEAP		(NAV_MAX_EDGES + NAV_MAX_NODES * 4)
 
 #define NAV_REPLAN_FRAMES	15			// don't search more often than twice a second
 #define NAV_MOVE_TOLERANCE	2048.0f		// about one minimap pixel
-#define NAV_INFINITY		1.0e30f
+
+// extra route cost every time it leaves the road, so it doesn't do it to save just few meters
+#define NAV_OFFROAD_COST	(20.0f * NAV_UNITS_PER_METER)
+
+// player is still on the shortcut if it's not farther than that
+#define NAV_SHORTCUT_DISTANCE	(10.0f * NAV_UNITS_PER_METER)
 
 #define NAV_LINE_EXTRA		0.5f		// line thickness is 1 pixel plus this, up to 1
 #define NAV_TEXT_SCALE		0.7f		// size of the distance text, 1 is the normal game font
-
-// the game has no real units. With this scale cars are about 5.3 meters long,
-// lanes are 3.6 meters wide and AI speed limits are 43, 75 and 106 km/h
-#define NAV_UNITS_PER_METER	140.0f
-
-// extra route cost of a turn. Without it routes zig-zag through the street grid,
-// because all ways between two corners of the grid have the same length
-#define NAV_TURN_COST		(25.0f * NAV_UNITS_PER_METER)
 
 #define NAV_FRAMES_PER_SEC	30
 #define NAV_MIN_SPEED		5.0f		// units per frame, about 1 meter per second
@@ -55,26 +58,19 @@
 #define NAV_ANGLE(a)		((a) * (NAV_PI / 2048.0f))
 #define NAV_CURVE_STEP		(NAV_PI / 16.0f)
 
-#define NAV_NODE(road, end)	((road) * 2 + (end))
-#define NAV_NODE_ROAD(node)	((node) >> 1)
-
-struct NAV_ROAD
-{
-	float x, z;			// middle of the straight or centre of the curve
-	float length;
-	float halfWidth;
-	float angle;		// direction of the straight or start angle of the curve
-	float radius;		// 0 if straight
-	short* connectIdx;
-	char linked;		// belongs to the main road network
-	char onRoute;
-};
-
 struct NAV_EDGE
 {
 	int node;
 	int next;
 	float cost;
+};
+
+// place on the road where the shortcut starts or ends. Its index is shortcut * 2 + end
+struct NAV_EXIT
+{
+	float along;
+	float turnCost[2];	// from each driving direction to the shortcut
+	int next, prev;		// other exits of the same road, sorted by along
 };
 
 struct NAV_HEAP_ENTRY
@@ -100,30 +96,33 @@ struct NAV_VIEW
 	int fullscreen;
 };
 
-struct NAV_PLACE
-{
-	int road;			// -1 if it's a junction
-	float along;
-	DRIVER2_JUNCTION* junction;
-	float x, z;
-};
-
 int gNavigator = 0;
 int gNavigatorOffRoad = 0;
 
-static NAV_ROAD navRoads[NAV_MAX_ROADS];
-static int navNumRoads = 0;
+NAV_ROAD navRoads[NAV_MAX_ROADS + NAV_MAX_SHORTCUTS];
+int navNumRoads = 0;
+int navNumLinkedShortcuts = 0;
 static int navGraphState = 0;			// 0 = not built, 1 = ready, -1 = failed
 
 static NAV_EDGE navEdges[NAV_MAX_EDGES];
 static int navNumEdges = 0;
-static int navFirstEdge[NAV_MAX_NODES];
+static int navFirstEdge[NAV_MAX_ROADS * 2];
 
 static float navCost[NAV_MAX_NODES];
 static int navPrevNode[NAV_MAX_NODES];
 static int navNodeStack[NAV_MAX_NODES];
+static float navMaxCost = NAV_INFINITY;	// limit of the current search
+static float navOffRoadCost = 0.0f;		// extra cost of every shortcut in the current search
 
-static NAV_HEAP_ENTRY navHeap[NAV_MAX_EDGES + 8];
+static int navReached[NAV_MAX_NODES];	// nodes that have costs after the search
+static int navNumReached = 0;
+
+static NAV_SHORTCUT* navLinkedShortcuts[NAV_MAX_SHORTCUTS];
+static NAV_EXIT navExits[NAV_MAX_SHORTCUTS * 2];
+static int navFirstExit[NAV_MAX_ROADS];
+static int navLastExit[NAV_MAX_ROADS];
+
+static NAV_HEAP_ENTRY navHeap[NAV_MAX_HEAP];
 static int navHeapSize = 0;
 
 static NAV_POINT navPoints[NAV_MAX_POINTS];
@@ -146,22 +145,22 @@ static int navSyncDelay = 0;
 // Road geometry
 
 // MIN and MAX are for integers only
-static float NavMin(float a, float b)
+float NavMin(float a, float b)
 {
 	return a < b ? a : b;
 }
 
-static float NavMax(float a, float b)
+float NavMax(float a, float b)
 {
 	return a > b ? a : b;
 }
 
-static float NavDistance(float x0, float z0, float x1, float z1)
+float NavDistance(float x0, float z0, float x1, float z1)
 {
 	return sqrtf((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
 }
 
-static void NavPointOnRoad(NAV_ROAD* road, float along, float* x, float* z)
+void NavPointOnRoad(NAV_ROAD* road, float along, float* x, float* z)
 {
 	float angle, dist;
 
@@ -226,7 +225,7 @@ static int NavCountTurns(int fromNode, int toNode)
 
 // finds the closest position on the road and returns how badly it fits.
 // Being on the road surface always beats being next to it, then the closest centre line wins
-static float NavProjectOnRoad(NAV_ROAD* road, float x, float z, float* along)
+float NavProjectOnRoad(NAV_ROAD* road, float x, float z, float* along)
 {
 	float dx, dz, px, pz, dist, outside;
 
@@ -293,7 +292,7 @@ static int NavFindNearestRoad(float x, float z, float* along)
 //-----------------------------------------------------------------------------
 // Road graph
 
-static int NavSurfaceToRoad(int surfId)
+int NavSurfaceToRoad(int surfId)
 {
 	if (IS_STRAIGHT_SURFACE(surfId))
 		return surfId;
@@ -486,11 +485,12 @@ static void NavFindLinkedRoads(void)
 		navRoads[i].linked = group[i] == best;
 }
 
-static int NavBuildGraph(void)
+int NavBuildGraph(void)
 {
 	int i;
 
 	navNumEdges = 0;
+	navNumLinkedShortcuts = 0;
 	navNumRoads = NumDriver2Straights + NumDriver2Curves;
 
 	if (navNumRoads <= 0 || navNumRoads > NAV_MAX_ROADS)
@@ -500,10 +500,19 @@ static int NavBuildGraph(void)
 	}
 
 	for (i = 0; i < navNumRoads; i++)
+	{
 		NavInitRoad(i);
+		navFirstExit[i] = -1;
+		navLastExit[i] = -1;
+	}
 
 	for (i = 0; i < navNumRoads * 2; i++)
 		navFirstEdge[i] = -1;
+
+	for (i = 0; i < NAV_MAX_NODES; i++)
+		navCost[i] = NAV_INFINITY;
+
+	navNumReached = 0;
 
 	for (i = 0; i < navNumRoads * 2; i++)
 	{
@@ -519,6 +528,95 @@ static int NavBuildGraph(void)
 	return 1;
 }
 
+static int NavExitNode(int exit, int direction)
+{
+	return (navNumRoads + exit) * 2 + direction;
+}
+
+// exit of the shortcut, or -1 if it's an end of the road
+static int NavNodeExit(int node)
+{
+	return node < navNumRoads * 2 ? -1 : node / 2 - navNumRoads;
+}
+
+static NAV_SHORTCUT* NavExitShortcut(int exit)
+{
+	return navLinkedShortcuts[exit / 2];
+}
+
+// cost of the turn from the road to the given direction. It's the same as on the roads, but smooth: up to
+// 45 degrees it's not a turn, so cutting a corner is never worse than the corner
+float NavGetShortcutTurns(int road, float along, float dirX, float dirZ)
+{
+	float angle, turn;
+
+	angle = navRoads[road].angle;
+
+	if (navRoads[road].radius > 0.0f)
+		angle += along / navRoads[road].radius + NAV_PI * 0.5f;
+
+	turn = fabsf(atan2f(dirX * cosf(angle) - dirZ * sinf(angle), dirX * sinf(angle) + dirZ * cosf(angle)));
+
+	return NavMax(0.0f, turn / (NAV_PI * 0.25f) - 1.0f) * NAV_TURN_COST;
+}
+
+// adds the shortcut to the graph
+int NavLinkShortcut(NAV_SHORTCUT* shortcut, NAV_SHORTCUT_POINT* points)
+{
+	NAV_ROAD* road;
+	NAV_EXIT* exit;
+	NAV_SHORTCUT_POINT* from;
+	NAV_SHORTCUT_POINT* to;
+	int i, index, next, prev;
+
+	if (navNumLinkedShortcuts >= NAV_MAX_SHORTCUTS)
+		return 0;
+
+	road = &navRoads[navNumRoads + navNumLinkedShortcuts];
+	ClearMem((char*)road, sizeof(NAV_ROAD));
+	road->length = NavMax(1.0f, shortcut->length);
+	road->linked = 1;
+
+	for (i = 0; i < 2; i++)
+	{
+		index = navNumLinkedShortcuts * 2 + i;
+		exit = &navExits[index];
+
+		from = &points[i == 0 ? 0 : shortcut->numPoints - 1];
+		to = i == 0 ? from + 1 : from - 1;
+
+		exit->along = shortcut->along[i];
+		exit->turnCost[0] = NavGetShortcutTurns(shortcut->road[i], exit->along, to->x - from->x, to->z - from->z);
+		exit->turnCost[1] = NavGetShortcutTurns(shortcut->road[i], exit->along, from->x - to->x, from->z - to->z);
+
+		prev = -1;
+		next = navFirstExit[shortcut->road[i]];
+
+		while (next != -1 && navExits[next].along < exit->along)
+		{
+			prev = next;
+			next = navExits[next].next;
+		}
+
+		exit->prev = prev;
+		exit->next = next;
+
+		if (prev != -1)
+			navExits[prev].next = index;
+		else
+			navFirstExit[shortcut->road[i]] = index;
+
+		if (next != -1)
+			navExits[next].prev = index;
+		else
+			navLastExit[shortcut->road[i]] = index;
+	}
+
+	navLinkedShortcuts[navNumLinkedShortcuts++] = shortcut;
+
+	return 1;
+}
+
 //-----------------------------------------------------------------------------
 // Route search
 
@@ -526,7 +624,7 @@ static void NavHeapPush(int node, float cost)
 {
 	int i, parent;
 
-	if (navHeapSize >= NAV_MAX_EDGES + 8)
+	if (navHeapSize >= NAV_MAX_HEAP)
 		return;
 
 	i = navHeapSize++;
@@ -574,8 +672,11 @@ static NAV_HEAP_ENTRY NavHeapPop(void)
 
 static void NavReachNode(int node, int prevNode, float cost)
 {
-	if (cost >= navCost[node])
+	if (cost >= navCost[node] || cost > navMaxCost)
 		return;
+
+	if (navCost[node] == NAV_INFINITY)
+		navReached[navNumReached++] = node;
 
 	navCost[node] = cost;
 	navPrevNode[node] = prevNode;
@@ -583,28 +684,112 @@ static void NavReachNode(int node, int prevNode, float cost)
 	NavHeapPush(node, cost);
 }
 
-// Dijkstra's algorithm, gets costs of all nodes.
-// Any road can be used, even if AI traffic avoids it (raised Chicago bridges, for example)
-// TODO: gNavigatorOffRoad - add off-road links between the roads here
-static void NavSearch(NAV_PLACE* start)
+// finds exits of the shortcuts next to the place on the road, in both directions
+static void NavFindExits(int road, float along, int* next, int* prev)
 {
-	NAV_HEAP_ENTRY entry;
-	NAV_ROAD* road;
-	float x, z;
-	int i, exitRoad, node, edge;
+	*prev = -1;
+	*next = navFirstExit[road];
 
-	for (i = 0; i < navNumRoads * 2; i++)
+	while (*next != -1 && navExits[*next].along < along)
 	{
-		navCost[i] = NAV_INFINITY;
-		navPrevNode[i] = -1;
+		*prev = *next;
+		*next = navExits[*next].next;
+	}
+}
+
+// leaves the shortcut at its end
+static void NavReachExit(int exit, int prevNode, float cost)
+{
+	NavReachNode(NavExitNode(exit, 0), prevNode, cost + navExits[exit].turnCost[1]);
+	NavReachNode(NavExitNode(exit, 1), prevNode, cost + navExits[exit].turnCost[0]);
+}
+
+// goes from the end of the road or from the exit
+static void NavReachNextNodes(int node, float cost)
+{
+	NAV_EXIT* exit;
+	int index, road, edge, direction, next;
+
+	index = NavNodeExit(node);
+
+	if (index == -1)
+	{
+		road = NAV_NODE_ROAD(node);
+
+		// drive to the other end of the road
+		NavReachNode(node ^ 1, node, cost + navRoads[road].length);
+
+		// or to the first shortcut
+		if (node & 1)
+		{
+			if (navFirstExit[road] != -1)
+				NavReachNode(NavExitNode(navFirstExit[road], 0), node, cost + navExits[navFirstExit[road]].along);
+		}
+		else if (navLastExit[road] != -1)
+		{
+			NavReachNode(NavExitNode(navLastExit[road], 1), node, cost + navRoads[road].length - navExits[navLastExit[road]].along);
+		}
+
+		// or go to the next one
+		for (edge = navFirstEdge[node]; edge != -1; edge = navEdges[edge].next)
+			NavReachNode(navEdges[edge].node, node, cost + navEdges[edge].cost);
+
+		return;
 	}
 
+	exit = &navExits[index];
+	direction = node & 1;
+	road = NavExitShortcut(index)->road[index & 1];
+	next = direction == 0 ? exit->next : exit->prev;
+
+	// stay on the road
+	if (next != -1)
+		NavReachNode(NavExitNode(next, direction), node, cost + fabsf(navExits[next].along - exit->along));
+	else
+		NavReachNode(NAV_NODE(road, direction), node, cost + fabsf(NavNodeAlong(NAV_NODE(road, direction)) - exit->along));
+
+	// or turn to the shortcut
+	NavReachExit(index ^ 1, node, cost + exit->turnCost[direction] + navRoads[navNumRoads + index / 2].length + navOffRoadCost);
+}
+
+// Dijkstra's algorithm, gets costs of all nodes.
+// Any road can be used, even if AI traffic avoids it (raised Chicago bridges, for example).
+// Nodes farther than maxCost are not reached. offRoadCost is added for every shortcut on the way
+void NavSearch(NAV_PLACE* start, float maxCost, float offRoadCost)
+{
+	NAV_HEAP_ENTRY entry;
+	float x, z;
+	int i, exitRoad, node, next, prev;
+
+	navMaxCost = maxCost;
+	navOffRoadCost = offRoadCost;
+
+	for (i = 0; i < navNumReached; i++)
+		navCost[navReached[i]] = NAV_INFINITY;
+
+	navNumReached = 0;
 	navHeapSize = 0;
 
-	if (start->road != -1)
+	if (start->road >= navNumRoads)
+	{
+		// already on the shortcut
+		next = (start->road - navNumRoads) * 2;
+
+		NavReachExit(next, -1, navRoads[start->road].length - start->along);
+		NavReachExit(next + 1, -1, start->along);
+	}
+	else if (start->road != -1)
 	{
 		NavReachNode(NAV_NODE(start->road, 0), -1, navRoads[start->road].length - start->along);
 		NavReachNode(NAV_NODE(start->road, 1), -1, start->along);
+
+		NavFindExits(start->road, start->along, &next, &prev);
+
+		if (next != -1)
+			NavReachNode(NavExitNode(next, 0), -1, navExits[next].along - start->along);
+
+		if (prev != -1)
+			NavReachNode(NavExitNode(prev, 1), -1, start->along - navExits[prev].along);
 	}
 	else
 	{
@@ -626,18 +811,70 @@ static void NavSearch(NAV_PLACE* start)
 	{
 		entry = NavHeapPop();
 
-		// already found a better way
-		if (entry.cost > navCost[entry.node])
-			continue;
-
-		// drive to the other end of the road
-		road = &navRoads[NAV_NODE_ROAD(entry.node)];
-		NavReachNode(entry.node ^ 1, entry.node, entry.cost + road->length);
-
-		// or go to the next one
-		for (edge = navFirstEdge[entry.node]; edge != -1; edge = navEdges[edge].next)
-			NavReachNode(navEdges[edge].node, entry.node, entry.cost + navEdges[edge].cost);
+		// could be already found a better way
+		if (entry.cost <= navCost[entry.node])
+			NavReachNextNodes(entry.node, entry.cost);
 	}
+}
+
+// gets cost of the place on the road after the search. node is the last one before it
+float NavGetCost(int road, float along, int* node)
+{
+	float costs[4];
+	int nodes[4];
+	int i, count, best, next, prev;
+
+	for (i = 0; i < 2; i++)
+	{
+		nodes[i] = NAV_NODE(road, i);
+		costs[i] = fabsf(NavNodeAlong(nodes[i]) - along);
+	}
+
+	count = 2;
+	NavFindExits(road, along, &next, &prev);
+
+	if (prev != -1)
+	{
+		nodes[count] = NavExitNode(prev, 0);
+		costs[count++] = along - navExits[prev].along;
+	}
+
+	if (next != -1)
+	{
+		nodes[count] = NavExitNode(next, 1);
+		costs[count++] = navExits[next].along - along;
+	}
+
+	best = 0;
+
+	for (i = 0; i < count; i++)
+	{
+		costs[i] += navCost[nodes[i]];
+
+		if (costs[i] < costs[best])
+			best = i;
+	}
+
+	*node = nodes[best];
+
+	return costs[best];
+}
+
+// place on the road where the node is
+static int NavGetNodePlace(int node, float* along)
+{
+	int exit;
+
+	exit = NavNodeExit(node);
+
+	if (exit == -1)
+	{
+		*along = NavNodeAlong(node);
+		return NAV_NODE_ROAD(node);
+	}
+
+	*along = navExits[exit].along;
+	return NavExitShortcut(exit)->road[exit & 1];
 }
 
 static void NavAddPoint(float x, float z, int road)
@@ -652,6 +889,40 @@ static void NavAddPoint(float x, float z, int road)
 	point->x = x;
 	point->z = z;
 	point->road = road;
+}
+
+// goes from the given position on the shortcut to one of its ends
+static void NavAddShortcut(int index, float from, int end)
+{
+	NAV_SHORTCUT* shortcut;
+	NAV_SHORTCUT_POINT* points;
+	float position;
+	int i, point, lastPoint, direction;
+
+	navRoads[index].onRoute = 1;
+
+	shortcut = navLinkedShortcuts[index - navNumRoads];
+	points = &navShortcutPoints[shortcut->firstPoint];
+
+	// points are stored from end 0 to end 1
+	lastPoint = shortcut->numPoints - 1;
+	direction = end == 1 ? 1 : -1;
+	position = end == 1 ? navRoads[index].length : 0.0f;
+
+	for (i = 0; i <= lastPoint; i++)
+	{
+		point = end == 1 ? i : lastPoint - i;
+
+		if (i > 0)
+		{
+			position -= NavDistance(points[point].x, points[point].z,
+				points[point - direction].x, points[point - direction].z) * direction;
+		}
+
+		// skip points behind the start, but not because of rounding
+		if ((position - from) * direction <= 1.0f)
+			NavAddPoint(points[point].x, points[point].z, index);
+	}
 }
 
 static void NavAddRoad(int index, float from, float to)
@@ -678,8 +949,8 @@ static void NavAddRoad(int index, float from, float to)
 // makes the route from search results. targetNode is -1 when target is on the same road
 static void NavBuildRoute(NAV_PLACE* start, int targetRoad, float targetAlong, int targetNode)
 {
-	int i, count, node, prevNode;
-	float x, z;
+	int i, count, node, prevNode, road, prevRoad, exit, prevExit, index;
+	float x, z, along, prevAlong;
 
 	NavAddPoint(start->x, start->z, -1);
 
@@ -695,18 +966,29 @@ static void NavBuildRoute(NAV_PLACE* start, int targetRoad, float targetAlong, i
 		navNodeStack[count++] = node;
 
 	prevNode = -1;
+	prevRoad = start->road;
+	prevAlong = start->along;
 
 	for (i = count - 1; i >= 0; i--)
 	{
 		node = navNodeStack[i];
+		road = NavGetNodePlace(node, &along);
 
-		if (prevNode == -1 && start->road != -1)
+		exit = NavNodeExit(node);
+		prevExit = prevNode == -1 ? -1 : NavNodeExit(prevNode);
+
+		if (prevNode == -1 && start->road >= navNumRoads)
 		{
-			NavAddRoad(start->road, start->along, NavNodeAlong(node));
+			NavAddShortcut(start->road, start->along, exit & 1);
 		}
-		else if (prevNode != -1 && node == (prevNode ^ 1))
+		else if (exit != -1 && prevExit != -1 && exit == (prevExit ^ 1))
 		{
-			NavAddRoad(NAV_NODE_ROAD(node), NavNodeAlong(prevNode), NavNodeAlong(node));
+			index = navNumRoads + exit / 2;
+			NavAddShortcut(index, exit & 1 ? navRoads[index].length : 0.0f, exit & 1);
+		}
+		else if (road == prevRoad)
+		{
+			NavAddRoad(road, prevAlong, along);
 		}
 		else
 		{
@@ -715,9 +997,11 @@ static void NavBuildRoute(NAV_PLACE* start, int targetRoad, float targetAlong, i
 		}
 
 		prevNode = node;
+		prevRoad = road;
+		prevAlong = along;
 	}
 
-	NavAddRoad(targetRoad, NavNodeAlong(targetNode), targetAlong);
+	NavAddRoad(targetRoad, prevAlong, targetAlong);
 }
 
 //-----------------------------------------------------------------------------
@@ -763,7 +1047,7 @@ static void NavClearRoute(void)
 {
 	int i;
 
-	for (i = 0; i < navNumRoads; i++)
+	for (i = 0; i < navNumRoads + navNumLinkedShortcuts; i++)
 		navRoads[i].onRoute = 0;
 
 	navNumPoints = 0;
@@ -780,7 +1064,7 @@ static void NavPlanRoute(NAV_PLACE* start)
 	keepTarget = navTarget;
 	NavClearRoute();
 
-	NavSearch(start);
+	NavSearch(start, NAV_INFINITY, NAV_OFFROAD_COST);
 
 	bestTarget = -1;
 	bestCost = NAV_INFINITY;
@@ -798,14 +1082,7 @@ static void NavPlanRoute(NAV_PLACE* start)
 		if (road == -1)
 			continue;
 
-		node = NAV_NODE(road, 0);
-		cost = navCost[node] + navRoads[road].length - along;
-
-		if (navCost[NAV_NODE(road, 1)] + along < cost)
-		{
-			node = NAV_NODE(road, 1);
-			cost = navCost[node] + along;
-		}
+		cost = NavGetCost(road, along, &node);
 
 		if (road == start->road && fabsf(along - start->along) <= cost)
 		{
@@ -842,9 +1119,75 @@ static void NavPlanRoute(NAV_PLACE* start)
 //-----------------------------------------------------------------------------
 // Route following
 
+// finds the closest shortcut next to the player and returns distance to it
+static float NavLocateOnShortcut(NAV_PLACE* place, int onRoute)
+{
+	NAV_SHORTCUT* shortcut;
+	NAV_SHORTCUT_POINT* a;
+	NAV_SHORTCUT_POINT* b;
+	float playerX, playerZ, dx, dz, t, lenSq, x, z, dist, bestDist, passed, bestPassed;
+	int i, j, best;
+
+	playerX = MainPlayer.pos[0];
+	playerZ = MainPlayer.pos[2];
+
+	best = -1;
+	bestDist = NAV_SHORTCUT_DISTANCE;
+	bestPassed = 0.0f;
+
+	for (i = 0; i < navNumLinkedShortcuts; i++)
+	{
+		if (onRoute && !navRoads[navNumRoads + i].onRoute)
+			continue;
+
+		shortcut = navLinkedShortcuts[i];
+		passed = 0.0f;
+
+		for (j = 1; j < shortcut->numPoints; j++)
+		{
+			a = &navShortcutPoints[shortcut->firstPoint + j - 1];
+			b = a + 1;
+
+			dx = b->x - a->x;
+			dz = b->z - a->z;
+			lenSq = dx * dx + dz * dz;
+			t = 0.0f;
+
+			if (lenSq > 0.0f)
+				t = NavMax(0.0f, NavMin(1.0f, ((playerX - a->x) * dx + (playerZ - a->z) * dz) / lenSq));
+
+			x = a->x + dx * t;
+			z = a->z + dz * t;
+			dist = NavDistance(playerX, playerZ, x, z);
+
+			if (dist < bestDist)
+			{
+				best = i;
+				bestDist = dist;
+				bestPassed = passed + sqrtf(lenSq) * t;
+				place->x = x;
+				place->z = z;
+			}
+
+			passed += sqrtf(lenSq);
+		}
+	}
+
+	if (best == -1)
+		return NAV_INFINITY;
+
+	place->road = navNumRoads + best;
+	place->junction = NULL;
+	place->along = navRoads[place->road].length * NavMax(0.0f, 1.0f - bestPassed / navRoads[place->road].length);
+
+	return bestDist;
+}
+
 static int NavLocatePlayer(NAV_PLACE* place)
 {
-	int surfId, i, road;
+	NAV_PLACE shortcut;
+	float dist, along, x, z;
+	int surfId, i, road, linked, onRoute;
 
 	place->x = MainPlayer.pos[0];
 	place->z = MainPlayer.pos[2];
@@ -857,22 +1200,67 @@ static int NavLocatePlayer(NAV_PLACE* place)
 	{
 		place->road = -1;
 		place->junction = GET_JUNCTION(surfId);
+		linked = 0;
+		onRoute = 0;
 
 		for (i = 0; i < 4; i++)
 		{
 			road = NavSurfaceToRoad(place->junction->ExitIdx[i]);
 
 			if (road != -1 && navRoads[road].linked)
-				return 1;
+			{
+				linked = 1;
+				onRoute |= navRoads[road].onRoute;
+			}
+		}
+
+		if (linked)
+		{
+			// the shortcut could go over another road
+			if (!onRoute)
+				NavLocateOnShortcut(place, 1);
+
+			return 1;
 		}
 	}
 
 	place->road = NavSurfaceToRoad(surfId);
 
 	if (place->road != -1 && navRoads[place->road].linked)
+	{
 		NavProjectOnRoad(&navRoads[place->road], place->x, place->z, &place->along);
+		dist = NAV_INFINITY;
+
+		if (navRoads[place->road].onRoute)
+		{
+			NavPointOnRoad(&navRoads[place->road], place->along, &x, &z);
+			dist = NavDistance(place->x, place->z, x, z);
+		}
+
+		// the player turns to the shortcut, or it goes over another road
+		if (NavLocateOnShortcut(&shortcut, 1) < dist)
+		{
+			*place = shortcut;
+			return 1;
+		}
+	}
 	else
+	{
+		if (NavLocateOnShortcut(place, 1) != NAV_INFINITY)
+			return 1;
+
 		place->road = NavFindNearestRoad(place->x, place->z, &place->along);
+
+		// the route could start from a shortcut too
+		if ((place->road == -1 || !navRoads[place->road].onRoute) && (dist = NavLocateOnShortcut(&shortcut, 0)) != NAV_INFINITY)
+		{
+			if (place->road == -1 || dist < NavProjectOnRoad(&navRoads[place->road], place->x, place->z, &along))
+			{
+				*place = shortcut;
+				return 1;
+			}
+		}
+	}
 
 	if (place->road == -1)
 		return 0;
@@ -1278,6 +1666,7 @@ void NavigatorReset(void)
 {
 	navGraphState = 0;
 	navNumRoads = 0;
+	navNumLinkedShortcuts = 0;
 	navReplanDelay = 0;
 
 	navSpeed = 0.0f;
@@ -1289,13 +1678,30 @@ void NavigatorReset(void)
 	NavClearRoute();
 }
 
+// adds shortcuts to the road graph. There are none if they are turned off
+static int NavLinkShortcuts(void)
+{
+	int i;
+
+	for (i = 0; i < navNumShortcuts; i++)
+	{
+		if (!NavLinkShortcut(&navShortcuts[i], &navShortcutPoints[navShortcuts[i].firstPoint]))
+		{
+			printWarning("Navigator: too many shortcuts\n");
+			return NavBuildGraph();
+		}
+	}
+
+	return 1;
+}
+
 static int NavIsReady(void)
 {
 	if (!gNavigator || !Mission.active)
 		return 0;
 
 	if (navGraphState == 0)
-		navGraphState = NavBuildGraph() ? 1 : -1;
+		navGraphState = NavBuildGraph() && NavLinkShortcuts() ? 1 : -1;
 
 	return navGraphState == 1;
 }

@@ -61,5 +61,9 @@ extern int DetonatorTimer(); // 0x0004B5FC
 
 extern void MultiCarEvent(MS_TARGET *target); // 0x0004BAB0
 
+#ifdef FEAT_NAVIGATOR
+extern int GetEventObstacle(int index, XZPAIR* min, XZPAIR* max);
+#endif
+
 
 #endif

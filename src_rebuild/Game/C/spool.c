@@ -749,6 +749,20 @@ void LoadInAreaModels(int area)
 	RequestSpool(SPOOL_MISC, 0, AreaData[area].model_offset, length, model_spool_buffer, SetupModels);
 }
 
+#ifdef FEAT_NAVIGATOR
+// place of the area models in the spool data, in sectors
+int GetAreaModelsLocation(int area, int* offset, int* length)
+{
+	if (area >= NumAreas || AreaData[area].model_size == 0)
+		return 0;
+
+	*offset = AreaData[area].model_offset;
+	*length = AreaData[area].model_size;
+
+	return 1;
+}
+#endif
+
 // [D] [T]
 void CheckLoadAreaData(int cellx, int cellz)
 {

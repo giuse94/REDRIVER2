@@ -54,6 +54,10 @@ extern void CheckValidSpoolData(); // 0x0007E2CC
 extern void LoadInAreaTSets(int area); // 0x0007BB14
 extern void LoadInAreaModels(int area); // 0x0007E580
 
+#ifdef FEAT_NAVIGATOR
+extern int GetAreaModelsLocation(int area, int* offset, int* length);
+#endif
+
 extern void CheckLoadAreaData(int cellx, int cellz); // 0x0007C08C
 
 extern void ClearRegion(int target_region); // 0x0007E3E4
