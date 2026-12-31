@@ -96,6 +96,10 @@ int gFastFullscreenMap = 1;
 int gFullscreenMapDrawn = 0;
 #endif
 
+#ifdef FEAT_MINIMAP_NORTH_AT_EDGE
+int gMinimapNorthAtEdge = 0;
+#endif
+
 int gMapXOffset = 249;
 int gMapYOffset = 181;
 
@@ -566,6 +570,69 @@ void DrawN(VECTOR *pScreenPosition, int direct)
 		i++;
 	} while (i < 3);
 }
+
+#ifdef FEAT_MINIMAP_NORTH_AT_EDGE
+// a bit smaller than NVertex
+static float smallNVertex[4][2] = {
+	{ -1.5f, 2.5f },
+	{ -1.5f, -2.5f },
+	{ 1.5f, 2.5f },
+	{ 1.5f, -2.5f }
+};
+
+// [A] draws a solid "N" over the HUD, it's not clipped by the minimap
+void DrawSolidN(int x, int y, int colour)
+{
+	LINE_F2 *linef2;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		linef2 = (LINE_F2 *)current->primptr;
+
+		setLineF2(linef2);
+		setRGB0(linef2, colour, colour, colour);
+
+		linef2->x0 = x + smallNVertex[i][0];
+		linef2->y0 = y + smallNVertex[i][1];
+		linef2->x1 = x + smallNVertex[i + 1][0];
+		linef2->y1 = y + smallNVertex[i + 1][1];
+
+		addPrim(current->ot, linef2);
+		current->primptr += sizeof(LINE_F2);
+	}
+}
+
+// [A] draws the letter where the direction to the north crosses the border of the minimap.
+// Call it before draw_box, primitives added first are drawn on top
+void DrawNorthAtEdge(void)
+{
+	int dx, dy;
+	int x, y;
+
+	dx = -RSIN(MainPlayer.dir);
+	dy = -RCOS(MainPlayer.dir);
+
+	if (ABS(dx) * MAP_SIZE_H > ABS(dy) * MAP_SIZE_W)
+	{
+		// left or right side
+		x = dx > 0 ? MAP_SIZE_W / 2 : -MAP_SIZE_W / 2;
+		y = dy * (MAP_SIZE_W / 2) / ABS(dx);
+	}
+	else
+	{
+		// top or bottom side
+		x = dx * (MAP_SIZE_H / 2) / ABS(dy);
+		y = dy > 0 ? MAP_SIZE_H / 2 : -MAP_SIZE_H / 2;
+	}
+
+	x += gMapXOffset + MAP_SIZE_W / 2;
+	y += gMapYOffset + MAP_SIZE_H / 2;
+
+	DrawSolidN(x, y, gTimeOfDay == TIME_NIGHT ? 176 : 224);
+	DrawSolidN(x + 1, y + 1, 0);		// shadow
+}
+#endif
 
 // [D] [T]
 void DrawCompass(void)
@@ -1142,6 +1209,12 @@ void DrawOverheadMap(void)
 	};
 
 	SetMapPos();	
+
+#ifdef FEAT_MINIMAP_NORTH_AT_EDGE
+	if (gMinimapNorthAtEdge)
+		DrawNorthAtEdge();
+#endif
+
 	draw_box(map_minY, MAP_SIZE_H);
 
 	// flash the overhead map
@@ -1202,7 +1275,10 @@ void DrawOverheadMap(void)
 
 	DrawTargetBlip((VECTOR *)player->pos, 64, 64, 64, 3);
 	
-	DrawCompass();
+#ifdef FEAT_MINIMAP_NORTH_AT_EDGE
+	if (!gMinimapNorthAtEdge)
+#endif
+		DrawCompass();
 
 	DrawOverheadTargets();
 

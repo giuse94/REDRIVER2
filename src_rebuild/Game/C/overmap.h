@@ -10,6 +10,10 @@ extern int gMapYOffset;
 extern int map_x_shift;
 extern int map_z_shift;
 
+#ifdef FEAT_MINIMAP_NORTH_AT_EDGE
+extern int gMinimapNorthAtEdge;		// show the north as a letter at the edge of the minimap, without the arrow
+#endif
+
 extern void InitOverheadMap(); // 0x000197BC
 extern void ProcessOverlayLump(char *lump_ptr, int lump_size); // 0x00016AE8
 

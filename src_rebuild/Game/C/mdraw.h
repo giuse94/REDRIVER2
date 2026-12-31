@@ -1,6 +1,9 @@
 #ifndef MDRAW_H
 #define MDRAW_H
 
+#ifdef FEAT_TIMER_TENTHS
+extern int gTimerTenths;		// show tenths of a second in the timers instead of hundredths
+#endif
 
 extern void DrawMission(); // 0x0005F2FC
 

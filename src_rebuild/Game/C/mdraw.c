@@ -21,6 +21,10 @@
 
 int gDisplayPosition = 0;
 
+#ifdef FEAT_TIMER_TENTHS
+int gTimerTenths = 0;
+#endif
+
 // [D] [T]
 void DrawTimer(MR_TIMER* timer)
 {
@@ -44,7 +48,13 @@ void DrawTimer(MR_TIMER* timer)
 		sprintf(string, "%02d:%02d", (u_int)timer->min, (u_int)timer->sec);
 		digit_pos = PrintDigit((int)timer->x, (int)timer->y, string);
 
-		sprintf(string, ".%02d", (u_int)timer->frac);
+#ifdef FEAT_TIMER_TENTHS
+		if (gTimerTenths)
+			sprintf(string, ".%d", timer->frac / 10);
+		else
+#endif
+			sprintf(string, ".%02d", (u_int)timer->frac);
+
 		PrintString(string, digit_pos, (int)timer->y + 13);
 	}
 }

@@ -32,8 +32,11 @@
 #ifdef FEAT_NAVIGATOR
 #include "C/navigator.h"
 #endif
-#ifdef FEAT_FAST_FULLSCREEN_MAP
+#if defined(FEAT_FAST_FULLSCREEN_MAP) || defined(FEAT_MINIMAP_NORTH_AT_EDGE)
 #include "C/overmap.h"
+#endif
+#ifdef FEAT_TIMER_TENTHS
+#include "C/mdraw.h"
 #endif
 
 #include "utils/ini.h"
@@ -623,6 +626,12 @@ int main(int argc, char** argv)
 #ifdef FEAT_NAVIGATOR
 		ini_sget(config, "game", "navigator", "%d", &gNavigator);
 		ini_sget(config, "game", "navigatorOffRoad", "%d", &gNavigatorOffRoad);
+#endif
+#ifdef FEAT_TIMER_TENTHS
+		ini_sget(config, "game", "timerTenths", "%d", &gTimerTenths);
+#endif
+#ifdef FEAT_MINIMAP_NORTH_AT_EDGE
+		ini_sget(config, "game", "minimapNorthAtEdge", "%d", &gMinimapNorthAtEdge);
 #endif
 		
 	
