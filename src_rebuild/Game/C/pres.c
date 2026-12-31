@@ -958,6 +958,111 @@ int PrintScaledString(int y, char *string, int scale)
 	return x;
 }
 
+#ifdef FEAT_NAVIGATOR
+// [A] prints text of any size. Button characters are not supported
+void PrintStringScaled(char* string, float x, float y, float scale, int rightAligned)
+{
+	POLY_FT4* font;
+	OUT_FONTINFO* info;
+	float x0, y0, w, h, advance;
+	u_char chr;
+	int pass, i;
+
+#ifdef HIRES_FONTS
+	SetHiresFontTexture(0);
+#endif
+
+	// first pass moves x to the left by the text width, second one draws it
+	for (pass = rightAligned ? 0 : 1; pass < 2; pass++)
+	{
+		for (i = 0; string[i] != 0; i++)
+		{
+			chr = string[i];
+
+#ifdef HIRES_FONTS
+			FONT_QUAD q;
+
+			if (gHiresFontTexture)
+			{
+				advance = 0.0f;
+				y0 = 0.0f;
+				GetHiresBakedQuad(chr, &advance, &y0, &q);
+
+				x0 = q.x0;
+				y0 = q.y0;
+				w = q.x1;
+				h = q.y1;
+			}
+			else
+#endif
+			{
+				info = &fontinfo[AsciiTable[chr] == -1 ? AsciiTable['?'] : AsciiTable[chr]];
+
+				x0 = 0.0f;
+				y0 = info->offy;
+				w = info->width;
+				h = info->height;
+				advance = chr == ' ' ? 4 : info->width;
+			}
+
+			if (pass == 0)
+			{
+				x -= advance * scale;
+				continue;
+			}
+
+			x0 = x + x0 * scale;
+			y0 = y + y0 * scale;
+			w *= scale;
+			h *= scale;
+			x += advance * scale;
+
+			if (chr == ' ')
+				continue;
+
+			font = (POLY_FT4*)current->primptr;
+
+			setPolyFT4(font);
+			setSemiTrans(font, 1);
+			setRGB0(font, gFontColour.r, gFontColour.g, gFontColour.b);
+			setXYWH(font, x0, y0, w, h);
+
+			font->clut = fontclutid;
+			font->tpage = fonttpage;
+
+#ifdef HIRES_FONTS
+			if (gHiresFontTexture)
+				setUVWH(font, q.s0, q.t0, q.s1, q.t1);
+			else
+#endif
+				setUVWH(font, info->x, info->y - 46, info->width, info->height);
+
+			addPrim(current->ot, font);
+			current->primptr += sizeof(POLY_FT4);
+
+#ifdef HIRES_FONTS
+			if (gHiresFontTexture)
+			{
+				// add shadow poly
+				POLY_FT4* shadow = (POLY_FT4*)current->primptr;
+
+				memcpy(shadow, font, sizeof(POLY_FT4));
+				setRGB0(shadow, 0, 0, 0);
+				setXYWH(shadow, x0 + 0.5f, y0 + 0.5f, w, h);
+
+				addPrim(current->ot, shadow);
+				current->primptr += sizeof(POLY_FT4);
+			}
+#endif
+		}
+	}
+
+#ifdef HIRES_FONTS
+	SetHiresFontTexture(1);
+#endif
+}
+#endif // FEAT_NAVIGATOR
+
 // [D] [T]
 char * GetNextWord(char *string, char *word)
 {

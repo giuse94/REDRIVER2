@@ -15,6 +15,9 @@
 #include "camera.h"
 #include "felony.h"
 #include "scores.h"
+#ifdef FEAT_NAVIGATOR
+#include "navigator.h"
+#endif
 
 COLOUR_BAND felonyColour[3] =
 {
@@ -112,6 +115,10 @@ void InitOverlays(void)
 	ProxyBar.active = 0;
 
 	InitOverheadMap();
+
+#ifdef FEAT_NAVIGATOR
+	NavigatorReset();
+#endif
 
 	if (GameType == GAME_CAPTURETHEFLAG)
 	{

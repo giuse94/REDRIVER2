@@ -21,6 +21,9 @@ extern int StringWidth(char *pString); // 0x00074A24
 extern int OutputString(char *pString, int formatting, int x, int y, int xw, int r, int g, int b); // 0x00074AB0
 extern int PrintStringRightAligned(char *pString, int x, int y); // 0x00074B8C
 extern void PrintStringCentred(char *pString, short y); // 0x00074BD8
+#ifdef FEAT_NAVIGATOR
+extern void PrintStringScaled(char* string, float x, float y, float scale, int rightAligned);
+#endif
 extern int PrintString(char *string, int x, int y); // 0x00073EA0
 extern short PrintDigit(int x, int y, char *string); // 0x00074140
 extern int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent); // 0x00074D34

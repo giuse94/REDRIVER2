@@ -45,6 +45,9 @@
 #define FEAT_SURVIVAL_CAR_SELECT
 #define FEAT_SURVIVAL_COP_TWEAKS
 #define FEAT_LOW_CPU_WAIT
+#ifndef PSX
+#define FEAT_NAVIGATOR
+#endif
 #endif
 
 

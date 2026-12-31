@@ -15,6 +15,9 @@
 #include "camera.h"
 #include "felony.h"
 #include "pad.h"
+#ifdef FEAT_NAVIGATOR
+#include "navigator.h"
+#endif
 #include "ASM/rnc_2.h"
 
 struct MAPTEX
@@ -1198,6 +1201,10 @@ void DrawOverheadMap(void)
 
 	DrawOverheadTargets();
 
+#ifdef FEAT_NAVIGATOR
+	DrawNavigatorRoute(overlaidmaps[GameLevel].scale);
+#endif
+
 	// draw cop sight
 	cp = car_data;
 	do {
@@ -1760,6 +1767,11 @@ void DrawFullscreenMap(void)
 
 	target.vx = 160;
 	target.vz = 128;
+
+#ifdef FEAT_NAVIGATOR
+	DrawNavigatorFullscreenRoute(overlaidmaps[GameLevel].scale, gUseRotatedMap ? MainPlayer.dir : 0,
+		target.vx + map_x_offset, target.vz + map_z_offset);
+#endif
 
 	DrawFullscreenTargets();
 

@@ -29,6 +29,9 @@
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
 #include "C/cop_ai.h"
 #endif
+#ifdef FEAT_NAVIGATOR
+#include "C/navigator.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -610,6 +613,10 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
 		ini_sget(config, "game", "survivalCopTweaks", "%d", &gSurvivalCopTweaks);
+#endif
+#ifdef FEAT_NAVIGATOR
+		ini_sget(config, "game", "navigator", "%d", &gNavigator);
+		ini_sget(config, "game", "navigatorOffRoad", "%d", &gNavigatorOffRoad);
 #endif
 		
 	

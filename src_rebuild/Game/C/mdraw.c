@@ -15,6 +15,9 @@
 #include "cars.h"
 #include "targets.h"
 #include "system.h"
+#ifdef FEAT_NAVIGATOR
+#include "navigator.h"
+#endif
 
 int gDisplayPosition = 0;
 
@@ -168,6 +171,12 @@ void DrawOverheadTarget(MS_TARGET *target)
 	if (target->s.display_flags & 0x10)
 		DrawTargetBlip(&tv, 64, 64, 64, 0x11);
 
+#ifdef FEAT_NAVIGATOR
+	// the route already shows the way
+	if (gNavigator)
+		return;
+#endif
+
 	if (target->s.display_flags & 0x40)
 		DrawTargetArrow(&tv, 1);
 }
@@ -202,6 +211,12 @@ void DrawFullscreenTarget(MS_TARGET *target)
 
 	if (target->s.display_flags & 0x10)
 		DrawTargetBlip(&tv, 64, 64, 64, 0x14);
+
+#ifdef FEAT_NAVIGATOR
+	// the route already shows the way
+	if (gNavigator)
+		return;
+#endif
 
 	if (target->s.display_flags & 0x40)
 		DrawTargetArrow(&tv, 4);
