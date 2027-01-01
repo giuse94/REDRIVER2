@@ -1110,6 +1110,7 @@ void ProcessCarPad(CAR_DATA* cp, u_int pad, char PadSteer, char use_analogue)
 	int player_id;
 	int int_steer;
 	int analog_angle;
+	int maxLeft, maxRight;
 	PED_MODEL_TYPES whoExit;
 
 	whoExit = TANNER_MODEL;
@@ -1217,20 +1218,27 @@ void ProcessCarPad(CAR_DATA* cp, u_int pad, char PadSteer, char use_analogue)
 		else
 		{
 			// regular steer
+			maxLeft = -352;
+			maxRight = 352;
+
+#ifdef FEAT_REALISTIC_PHYSICS
+			GetSteerLimits(cp, &maxLeft, &maxRight);
+#endif
+
 			if (pad & CAR_PAD_RIGHT)
 			{
 				cp->wheel_angle += 32;
 
-				if (cp->wheel_angle > 352)
-					cp->wheel_angle = 352;
+				if (cp->wheel_angle > maxRight)
+					cp->wheel_angle = maxRight;
 			}
 
 			if (pad & CAR_PAD_LEFT)
 			{
 				cp->wheel_angle -= 32;
 
-				if (cp->wheel_angle < -352)
-					cp->wheel_angle = -352;
+				if (cp->wheel_angle < maxLeft)
+					cp->wheel_angle = maxLeft;
 			}
 		}
 
@@ -1358,6 +1366,7 @@ void ProcessCarPad(CAR_DATA* cp, u_int pad, char PadSteer, char use_analogue)
 
 #ifdef FEAT_REALISTIC_PHYSICS
 			cp->thrust = GetGearThrust(cp, cp->thrust);
+			cp->thrust = GetDamagedThrust(cp, cp->thrust);
 #endif
 
 			if (cp->hndType == 0 && cp->hd.changingGear != 0)

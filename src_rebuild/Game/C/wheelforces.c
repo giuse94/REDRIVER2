@@ -13,7 +13,7 @@
 #include "glaunch.h"
 #include "system.h"
 #include "cutscene.h"
-#if defined(FEAT_AUTO_BRAKE_OPTION) || defined(FEAT_REALISTIC_PHYSICS)
+#ifdef FEAT_REALISTIC_PHYSICS
 #include "cutrecorder.h"
 #endif
 
@@ -44,28 +44,22 @@ HANDLING_TYPE handlingType[7] =
 	{ 29, 0, 0, 0 }
 };
 
-#ifdef FEAT_AUTO_BRAKE_OPTION
-int gAutoBrake = 1;
-int gAutoBrakeActive = 1;
-
-// called at the start of every game, restart and replay
-void InitAutoBrake(void)
-{
-	// recorded chases are always played with the original handling
-	if (_CutRec_IsOn())
-		gAutoBrakeActive = 1;
-	// replays use the setting they were recorded with, or they go out of sync
-	else if (NoPlayerControl == 0)
-		gAutoBrakeActive = gAutoBrake;
-}
-#endif
-
 #ifdef FEAT_REALISTIC_PHYSICS
 // full grip of a tyre, it's the limit of the original code
 #define TYRE_MAX_GRIP			12500
 
 // grip lost by a tyre which is completely sliding
 #define TYRE_SLIDE_LOSS			(ONE / 4)
+
+// compression of a spring when the car is still
+#define WHEEL_REST_COMPRESSION	14
+
+// how much the weight on a wheel changes its grip, ONE is a real tyre
+#define WHEEL_LOAD_EFFECT		(ONE / 2)
+
+// Steering angle of the keys at high speed, compared to the one with the most grip
+#define STEER_LIMIT_MARGIN		(ONE * 5 / 4)
+#define STEER_LIMIT_MIN			32
 
 // Force of the brakes at the limit of the tyres, for each wheel. 65% is on the front
 #define BRAKE_FRONT_FORCE		4100
@@ -84,9 +78,10 @@ int gRealisticPhysicsActive = 0;
 // called at the start of every game, restart and replay
 void InitRealisticPhysics(void)
 {
-	// same rules as auto-brake
+	// recorded chases are always played with the original handling
 	if (_CutRec_IsOn())
 		gRealisticPhysicsActive = 0;
+	// replays use the setting they were recorded with, or they go out of sync
 	else if (NoPlayerControl == 0)
 		gRealisticPhysicsActive = gRealisticPhysics;
 }
@@ -145,6 +140,70 @@ int GetGearThrust(CAR_DATA* cp, int thrust)
 	return FIXEDH(FIXEDH(thrust * scale) * gearScale[MIN(MAX(cp->hd.gear, 0), 3)]);
 }
 
+// The faster the car, the sooner its tyres slide
+static int GetGripSpeedScale(int speed)
+{
+	int scale;
+
+	scale = speed * 3 >> 1;
+
+	if (scale < 32)
+		scale = scale * -72 + 3696;
+	else
+		scale = 1424 - scale;
+
+	return MIN(MAX(scale, 256), 3300);
+}
+
+// Keys can only steer fully, which is too much at high speed: the front tyres would just slide.
+// Limits follow the direction of the movement, so it's still possible to countersteer
+void GetSteerLimits(CAR_DATA* cp, int* left, int* right)
+{
+	int vx, vz, speed, frontX, frontZ, frontDist;
+	int angle, margin, peak;
+
+	if (!IsRealisticCar(cp) || cp->hd.wheel_speed <= BRAKE_LOCK_SPEED)
+		return;
+
+	// sideways speed where the tyres have the most grip, as part of the total speed
+	peak = TYRE_MAX_GRIP * ONE / GetGripSpeedScale(cp->hd.speed);
+	speed = cp->hd.speed * ONE;
+
+	if (peak >= speed / 2)
+		return;
+
+	// speed of the front axle
+	frontDist = cp->ap.carCos->wheelDisp[0].vz;
+	frontX = FIXEDH(RSIN(cp->hd.direction) * frontDist);
+	frontZ = FIXEDH(RCOS(cp->hd.direction) * frontDist);
+
+	vx = cp->st.n.linearVelocity[0] + FIXEDH(cp->st.n.angularVelocity[1] * frontZ);
+	vz = cp->st.n.linearVelocity[2] - FIXEDH(cp->st.n.angularVelocity[1] * frontX);
+
+	angle = ((ratan2(vx >> 6, vz >> 6) - cp->hd.direction + 2048) & 4095) - 2048;
+
+	// the car is going backwards
+	if (ABS(angle) > 1024)
+		return;
+
+	// 652 is a radian
+	margin = FIXEDH(peak * 10 / (speed / 652) * STEER_LIMIT_MARGIN) / 10;
+
+	*right = MIN(MAX(angle + margin, STEER_LIMIT_MIN), *right);
+	*left = MAX(MIN(angle - margin, -STEER_LIMIT_MIN), *left);
+}
+
+// Tyres grip more when there is more weight on them, but not in proportion
+static int GetWheelLoadGrip(int compression)
+{
+	int load, grip;
+
+	load = MIN(compression * ONE / WHEEL_REST_COMPRESSION, ONE * 2);
+	grip = FIXEDH(load * (ONE * 13 - load * 3) / 10);
+
+	return ONE + FIXEDH((grip - ONE) * WHEEL_LOAD_EFFECT);
+}
+
 static int GetSurfaceGrip(int onGrass)
 {
 	return ((onGrass ? 2048 : 4096) * (32400 - wetness) >> 15) + 500;
@@ -180,6 +239,46 @@ static int GetSlidingGrip(int grip, int slidevel, int speedScale)
 		return grip;
 
 	return FIXEDH(grip * (ONE - excess / 2 * TYRE_SLIDE_LOSS / peak));
+}
+
+// damage goes from 0 to 4095 for each side. Over 2000 there is smoke
+#define DAMAGE_PULL_START		500
+#define DAMAGE_PULL_MAX			600				// sideways force on each front wheel
+#define DAMAGE_POWER_START		2000
+#define DAMAGE_POWER_LOSS		(ONE * 30 / 100)
+
+// The engine loses power when the front of the car is badly damaged
+int GetDamagedThrust(CAR_DATA* cp, int thrust)
+{
+	int damage;
+
+	if (!IsRealisticCar(cp))
+		return thrust;
+
+	damage = MAX(cp->ap.damage[0], cp->ap.damage[1]) - DAMAGE_POWER_START;
+
+	if (damage <= 0)
+		return thrust;
+
+	return FIXEDH(thrust * (ONE - DAMAGE_POWER_LOSS * damage / (4095 - DAMAGE_POWER_START)));
+}
+
+// The car pulls to the front side which has more damage. It's a force since the steering code ignores angles under 1 degree
+static int GetDamagePull(CAR_DATA* cp)
+{
+	int difference, pull, speed;
+
+	if (!IsRealisticCar(cp))
+		return 0;
+
+	difference = cp->ap.damage[1] - cp->ap.damage[0];
+	pull = MIN(MAX(ABS(difference) - DAMAGE_PULL_START, 0) * 2 / 5, DAMAGE_PULL_MAX);
+
+	// not when the car is still or in reverse
+	speed = MIN(MAX(cp->hd.wheel_speed >> 12, 0), 64);
+	pull = pull * speed / 64;
+
+	return difference < 0 ? -pull : pull;
 }
 #endif
 
@@ -227,13 +326,17 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 		if (cp->thrust < 0)
 			*frontFS = 1050;
 	}
+
+	// the original code takes grip from the front when accelerating, here the weight already does it
+	if (cl->realistic && cp->thrust > 0)
+		*frontFS = 1000;
 #endif
 
 	autoBrake = cp->hd.autoBrake;
 
-#ifdef FEAT_AUTO_BRAKE_OPTION
-	// AI and cutscene cars need the original handling
-	if (!gAutoBrakeActive && cp->controlType == CONTROL_TYPE_PLAYER)
+#ifdef FEAT_REALISTIC_PHYSICS
+	// it's a steering help which moves grip to the front wheels
+	if (cl->realistic)
 		autoBrake = 0;
 #endif
 
@@ -392,7 +495,7 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 	int oldCutRoughness;
 	int rearThrust;
 #ifdef FEAT_REALISTIC_PHYSICS
-	int frontBrake, realSlidevel;
+	int frontBrake, rearBrake, realSlidevel, loadGrip, damagePull;
 #endif
 
 	oldSpeed = cp->hd.speed * 3 >> 1;
@@ -421,14 +524,18 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 
 	rearThrust = cp->thrust;
 #ifdef FEAT_REALISTIC_PHYSICS
+	damagePull = GetDamagePull(cp);
 	frontBrake = 0;
+	rearBrake = 0;
+	loadGrip = ONE;
 
 	if (cl->realistic && cp->hd.wheel_speed > BRAKE_LOCK_SPEED)
 	{
 		int brakeUse = MIN(cl->brakeUse, ONE);
 
 		frontBrake = FIXEDH(BRAKE_FRONT_FORCE * brakeUse);
-		rearThrust = MAX(rearThrust, 0) - FIXEDH(BRAKE_REAR_FORCE * brakeUse);
+		rearBrake = FIXEDH(BRAKE_REAR_FORCE * brakeUse);
+		rearThrust = MAX(rearThrust, 0);
 	}
 #endif
 
@@ -617,7 +724,10 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 
 #ifdef FEAT_REALISTIC_PHYSICS
 			if (cl->realistic)
-				slidevel = GetSlidingGrip(slidevel, realSlidevel, oldSpeed);
+			{
+				loadGrip = GetWheelLoadGrip(newCompression + oldCompression >> 1);
+				slidevel = FIXEDH(GetSlidingGrip(slidevel, realSlidevel, oldSpeed) * loadGrip);
+			}
 #endif
 
 			if ((i & 1U) != 0)
@@ -632,6 +742,14 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 
 					force.vx = -lfz * rearThrust;
 					force.vz = lfx * rearThrust;
+#ifdef FEAT_REALISTIC_PHYSICS
+
+					if (rearBrake != 0)
+					{
+						force.vx += lfz * FIXEDH(rearBrake * loadGrip);
+						force.vz -= lfx * FIXEDH(rearBrake * loadGrip);
+					}
+#endif
 				}
 				else
 				{
@@ -645,6 +763,10 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 			{
 				// front wheels
 				sidevel = frontFS * slidevel + 2048 >> 12;
+#ifdef FEAT_REALISTIC_PHYSICS
+				if (wheel->locked == 0)
+					sidevel -= damagePull;
+#endif
 				
 				if (wheel->locked)
 				{
@@ -665,8 +787,8 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 #ifdef FEAT_REALISTIC_PHYSICS
 					else if (frontBrake != 0)
 					{
-						force.vx = -sdx * frontBrake;
-						force.vz = -sdz * frontBrake;
+						force.vx = -sdx * FIXEDH(frontBrake * loadGrip);
+						force.vz = -sdz * FIXEDH(frontBrake * loadGrip);
 					}
 #endif
 				}

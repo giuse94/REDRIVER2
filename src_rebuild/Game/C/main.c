@@ -66,7 +66,7 @@
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
-#if defined(FEAT_AUTO_BRAKE_OPTION) || defined(FEAT_REALISTIC_PHYSICS)
+#ifdef FEAT_REALISTIC_PHYSICS
 #include "wheelforces.h"
 #endif
 
@@ -648,9 +648,6 @@ void State_GameInit(void* param)
 	InitThrownBombs();
 #ifdef FEAT_FUEL
 	InitFuel();
-#endif
-#ifdef FEAT_AUTO_BRAKE_OPTION
-	InitAutoBrake();
 #endif
 #ifdef FEAT_REALISTIC_PHYSICS
 	InitRealisticPhysics();

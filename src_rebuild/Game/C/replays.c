@@ -14,7 +14,7 @@
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
-#if defined(FEAT_AUTO_BRAKE_OPTION) || defined(FEAT_REALISTIC_PHYSICS)
+#ifdef FEAT_REALISTIC_PHYSICS
 #include "wheelforces.h"
 #endif
 
@@ -147,11 +147,8 @@ int SaveReplayToBuffer(char *buffer)
 	header->reserved2[0] = gFuelActive ? FUEL_REPLAY_MAGIC : 0;
 	header->reserved2[1] = gHaveStoredData ? MissionStartData.PlayerPos.fuel : 0;
 #endif
-#ifdef FEAT_AUTO_BRAKE_OPTION
-	header->reserved2[2] = gAutoBrakeActive ? 0 : NO_AUTO_BRAKE_REPLAY_MAGIC;
-#endif
 #ifdef FEAT_REALISTIC_PHYSICS
-	header->reserved2[3] = gRealisticPhysicsActive ? REALISTIC_REPLAY_MAGIC : 0;
+	header->reserved2[2] = gRealisticPhysicsActive ? REALISTIC_REPLAY_MAGIC : 0;
 #endif
 
 	// write each stream data
@@ -296,11 +293,8 @@ int LoadReplayFromBuffer(char *buffer)
 	gFuelActive = header->reserved2[0] == FUEL_REPLAY_MAGIC;
 	MissionStartData.PlayerPos.fuel = gFuelActive ? header->reserved2[1] : 0;
 #endif
-#ifdef FEAT_AUTO_BRAKE_OPTION
-	gAutoBrakeActive = header->reserved2[2] != NO_AUTO_BRAKE_REPLAY_MAGIC;
-#endif
 #ifdef FEAT_REALISTIC_PHYSICS
-	gRealisticPhysicsActive = header->reserved2[3] == REALISTIC_REPLAY_MAGIC;
+	gRealisticPhysicsActive = header->reserved2[2] == REALISTIC_REPLAY_MAGIC;
 #endif
 
 	return 1;

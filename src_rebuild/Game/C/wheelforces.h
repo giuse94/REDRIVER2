@@ -3,14 +3,6 @@
 
 extern HANDLING_TYPE handlingType[7];
 
-#ifdef FEAT_AUTO_BRAKE_OPTION
-#define NO_AUTO_BRAKE_REPLAY_MAGIC	0x42414F4E	// "NOAB", marks the replays recorded without auto-brake
-
-extern int gAutoBrake;			// setting from config.ini
-extern int gAutoBrakeActive;	// player cars use auto-brake in the current game or replay
-
-extern void InitAutoBrake(void);
-#endif
 
 #ifdef FEAT_REALISTIC_PHYSICS
 #define REALISTIC_REPLAY_MAGIC		0x4C414552	// "REAL", marks the replays recorded with realistic physics
@@ -21,6 +13,8 @@ extern int gRealisticPhysicsActive;	// player cars use it in the current game or
 extern void InitRealisticPhysics(void);
 extern void UpdateBrakePressure(CAR_DATA* cp, u_int pad);
 extern int GetGearThrust(CAR_DATA* cp, int thrust);
+extern int GetDamagedThrust(CAR_DATA* cp, int thrust);
+extern void GetSteerLimits(CAR_DATA* cp, int* left, int* right);
 #endif
 
 extern void StepCars(); // 0x00082BD0
