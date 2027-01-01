@@ -113,6 +113,113 @@ static int IsRealisticCar(CAR_DATA* cp)
 	return gRealisticPhysicsActive && cp->controlType == CONTROL_TYPE_PLAYER;
 }
 
+// Differences between the cars, in percent. They are applied to the data of the original game
+struct CAR_PROFILE
+{
+	short power;		// acceleration
+	short topSpeed;
+	short grip;
+	short rearGrip;		// under 100 the rear slides before the front
+	short brakes;
+	short weight;		// in crashes
+};
+
+static const CAR_PROFILE defaultProfile = { 100, 100, 100, 100, 100, 100 };
+
+// by city and car model, models from 5 to 7 don't exist
+static const CAR_PROFILE carProfiles[4][13] =
+{
+	// Chicago
+	{
+		{ 108, 104, 104, 100, 108, 115 },	// police
+		{ 106, 102, 100,  98, 100, 105 },	// sporty coupe
+		{  94,  97,  96, 101,  94, 115 },	// big sedan
+		{ 100, 100,  98, 100,  97, 110 },	// coupe
+		{  88,  95,  94, 101,  90, 130 },	// van
+		{ 0 }, { 0 }, { 0 },
+		{  80, 100,  92, 104,  85, 400 },	// fire truck
+		{  85,  95,  92, 104,  85, 250 },	// armoured van
+		{  80, 100,  92, 104,  82, 300 },	// school bus
+		{  75, 100,  90, 104,  80, 100 },	// truck, its weight is already infinite
+		{ 110, 100, 102, 100, 102, 105 },	// muscle car
+	},
+	// Havana, old cars with weak brakes
+	{
+		{ 104, 100,  97, 100,  92, 110 },	// police
+		{  97,  97,  93,  99,  86, 115 },	// coupe
+		{  95,  95,  92, 100,  86, 115 },	// sedan
+		{  97, 100,  93,  99,  86, 100 },	// small coupe
+		{  90,  92,  90,  96,  84, 115 },	// pickup
+		{ 0 }, { 0 }, { 0 },
+		{  85, 100,  92, 103,  80, 200 },	// flatbed truck
+		{  70,  80,  90, 104,  78, 230 },	// box truck
+		{  80, 100,  92, 104,  80, 300 },	// bus
+		{  62,  80,  94,  97,  85,  95 },	// camper van
+		{  80,  84, 135, 106, 108,  50 },	// very small car, the original grip is too low
+	},
+	// Las Vegas
+	{
+		{ 108, 104, 104, 100, 108, 115 },	// police
+		{ 112, 106, 101,  96, 102, 110 },	// muscle car
+		{ 106, 103, 100,  98, 100, 110 },	// sporty coupe
+		{  98,  99,  98, 100,  97, 115 },	// coupe
+		{  92,  95,  94,  96,  94, 125 },	// pickup
+		{ 0 }, { 0 }, { 0 },
+		{  82,  92,  96, 104,  88, 170 },	// limousine
+		{  82,  90,  93, 103,  90, 170 },	// ambulance
+		{  70,  82,  90, 108,  82, 220 },	// box truck
+		{ 104,  96,  95,  98,  96, 130 },	// off-road car
+		{ 100, 102,  96,  98,  90, 105 },	// old coupe
+	},
+	// Rio, smaller and lighter cars
+	{
+		{ 104, 102, 106, 100, 108,  90 },	// police
+		{ 108, 106, 107,  98, 106,  85 },	// sports car
+		{  96,  97, 100, 101,  97,  85 },	// coupe
+		{  96, 100, 101, 101,  97,  85 },	// small coupe
+		{  94,  98,  95,  96,  94, 100 },	// pickup
+		{ 0 }, { 0 }, { 0 },
+		{  80, 100,  92, 104,  82, 190 },	// bus, already heavier than the others
+		{  90,  90,  90,  96,  84, 115 },	// old pickup
+		{  82, 100,  92, 104,  84, 250 },	// security truck
+		{  82,  88,  96, 104,  88, 165 },	// limousine
+		{  85, 100,  90,  97,  80, 300 },	// truck without trailer
+	},
+};
+
+static const CAR_PROFILE* GetCarProfile(CAR_DATA* cp)
+{
+	const CAR_PROFILE* profile;
+	int model;
+
+	model = residentCarModels[cp->ap.model];
+
+	// same as ProcessCosmeticsLump
+	if (model == 13)
+		model = MIN(MAX(10 - (residentCarModels[0] + residentCarModels[1] + residentCarModels[2]), 1), 4);
+
+	if (GameLevel < 0 || GameLevel > 3 || model < 0 || model > 12)
+		return &defaultProfile;
+
+	profile = &carProfiles[GameLevel][model];
+
+	return profile->power != 0 ? profile : &defaultProfile;
+}
+
+// Mass used when two cars collide, if one of them is a realistic one
+int GetCollisionMass(CAR_DATA* cp, CAR_DATA* other)
+{
+	int mass;
+
+	mass = cp->ap.carCos->mass;
+
+	// 0x7fff is infinite
+	if (mass == 0x7fff || (!IsRealisticCar(cp) && !IsRealisticCar(other)))
+		return mass;
+
+	return MIN(mass * GetCarProfile(cp)->weight / 100, 0x7ffe);
+}
+
 void UpdateBrakePressure(CAR_DATA* cp, u_int pad)
 {
 	int pressure;
@@ -157,6 +264,8 @@ int GetGearThrust(CAR_DATA* cp, int thrust)
 		i++;
 
 	scale = torque[i - 1][1] + (torque[i][1] - torque[i - 1][1]) * (revs - torque[i - 1][0]) / (torque[i][0] - torque[i - 1][0]);
+
+	thrust = thrust * GetCarProfile(cp)->power / 100;
 
 	return FIXEDH(FIXEDH(thrust * scale) * gearScale[MIN(MAX(cp->hd.gear, 0), 3)]);
 }
@@ -262,14 +371,19 @@ static int GetEngineBrake(CAR_DATA* cp)
 	return gearBrake[MIN(MAX(cp->hd.gear, 0), 3)] * MIN(MAX(cp->hd.revs, 0), 20000) / 20000;
 }
 
-// Replaces ORIGINAL_RESISTANCE, in 1/16. It's the same at the top speed of the car
+// Replaces ORIGINAL_RESISTANCE, in 1/16. At the top speed of the car it's the same as the engine force
 static int GetResistance(CAR_DATA* cp, int friction, int onGrass)
 {
-	int speed, topSpeed, topAirForce, roll, force;
+	const CAR_PROFILE* profile;
+	int speed, topSpeed, topForce, topAirForce, roll, force;
+
+	profile = GetCarProfile(cp);
 
 	speed = MAX(cp->hd.speed, 1);
 	topSpeed = MAX(ORIGINAL_TOP_SPEED * cp->ap.carCos->powerRatio / ONE, 50);
-	topAirForce = topSpeed * (ORIGINAL_RESISTANCE - SPEED_RESISTANCE) - ROLL_RESISTANCE;
+	topForce = topSpeed * ORIGINAL_RESISTANCE * profile->power / 100;
+	topSpeed = topSpeed * profile->topSpeed / 100;
+	topAirForce = topForce - topSpeed * SPEED_RESISTANCE - ROLL_RESISTANCE;
 
 	roll = onGrass ? ROLL_RESISTANCE_GRASS : ROLL_RESISTANCE;
 	force = roll + speed * SPEED_RESISTANCE + topAirForce * speed / topSpeed * speed / topSpeed;
@@ -498,6 +612,14 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 	}
 
 #ifdef FEAT_REALISTIC_PHYSICS
+	if (cl->realistic)
+	{
+		const CAR_PROFILE* profile = GetCarProfile(cp);
+
+		*frontFS = *frontFS * profile->grip / 100;
+		*rearFS = *rearFS * profile->grip / 100 * profile->rearGrip / 100;
+	}
+
 	// the grip used by the brakes can't be used for turning
 	if (cl->brakeUse > 0 && cp->hd.wheel[0].locked == 0)
 	{
@@ -596,7 +718,7 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 
 	if (cl->realistic && cp->hd.wheel_speed > BRAKE_LOCK_SPEED)
 	{
-		int brakeUse = MIN(cl->brakeUse, ONE);
+		int brakeUse = MIN(cl->brakeUse, ONE) * GetCarProfile(cp)->brakes / 100;
 
 		frontBrake = FIXEDH(BRAKE_FRONT_FORCE * brakeUse);
 		rearBrake = FIXEDH(BRAKE_REAR_FORCE * brakeUse);
@@ -820,7 +942,7 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 
 						// engine force doesn't depend on the road, just the grip does
 						driveForce = driveForce * DRY_FRICTION / roadFriction;
-						maxForce = FIXEDH(DRIVE_MAX_FORCE * loadGrip);
+						maxForce = FIXEDH(DRIVE_MAX_FORCE * loadGrip) * GetCarProfile(cp)->grip / 100;
 
 						if (driveForce > maxForce)
 						{

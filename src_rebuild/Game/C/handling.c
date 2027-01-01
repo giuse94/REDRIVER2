@@ -575,6 +575,11 @@ void GlobalTimeStep(void)
 					m1 = cp->ap.carCos->mass;
 					m2 = c1->ap.carCos->mass;
 
+#ifdef FEAT_REALISTIC_PHYSICS
+					m1 = GetCollisionMass(cp, c1);
+					m2 = GetCollisionMass(c1, cp);
+#endif
+
 					if (m2 < m1)
 					{
 						do1 = (m2 * 4096) / m1;

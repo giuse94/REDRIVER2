@@ -14,6 +14,7 @@ extern void InitRealisticPhysics(void);
 extern void UpdateBrakePressure(CAR_DATA* cp, u_int pad);
 extern int GetGearThrust(CAR_DATA* cp, int thrust);
 extern int GetDamagedThrust(CAR_DATA* cp, int thrust);
+extern int GetCollisionMass(CAR_DATA* cp, CAR_DATA* other);
 extern void GetSteerLimits(CAR_DATA* cp, int* left, int* right);
 #endif
 
