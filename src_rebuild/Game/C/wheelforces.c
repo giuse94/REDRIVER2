@@ -65,6 +65,27 @@ HANDLING_TYPE handlingType[7] =
 #define BRAKE_FRONT_FORCE		4100
 #define BRAKE_REAR_FORCE		2200
 
+// Force that the rear wheels can put on a dry road, for each wheel. Over it they spin
+#define DRIVE_MAX_FORCE			8000
+#define DRIVE_SPIN_GRIP			(ONE * 85 / 100)
+#define DRIVE_SPIN_USE			(ONE * 80 / 100)	// it still has some grip for turning, or the car can't go straight on grass
+
+// turning grip of the rear wheels when accelerating, before the part used by the engine
+#define DRIVE_REAR_GRIP			1050
+
+// Part of the turning grip which is lost when a tyre uses all of it to brake or accelerate
+#define TYRE_SHARED_GRIP		65				// percent
+
+// Resistance for each wheel: a part is constant, a part grows with the speed and the rest, of the air, with its square
+#define ROLL_RESISTANCE			150
+#define ROLL_RESISTANCE_GRASS	400
+#define ORIGINAL_RESISTANCE		12				// grows with the speed
+#define SPEED_RESISTANCE		4				// part of it which still does
+#define ORIGINAL_TOP_SPEED		205
+
+// friction coefficient of dry asphalt
+#define DRY_FRICTION			(4050 + 500)
+
 // Pressure builds up quickly until BRAKE_FAST_PRESSURE, then slowly, so there is time to release the pedal before the wheels lock
 #define BRAKE_FAST_PRESSURE		(ONE * 3 / 4)
 #define BRAKE_MAX_PRESSURE		(ONE * 5 / 4)
@@ -114,14 +135,14 @@ void UpdateBrakePressure(CAR_DATA* cp, u_int pad)
 // Scales the thrust by gear and engine revs. It's the original one at top speed
 int GetGearThrust(CAR_DATA* cp, int thrust)
 {
-	static const int gearScale[4] = { ONE * 120 / 100, ONE * 110 / 100, ONE * 103 / 100, ONE };
+	static const int gearScale[4] = { ONE * 108 / 100, ONE * 105 / 100, ONE * 102 / 100, ONE };
 
 	static const int torque[5][2] = {
-		{ 0, ONE * 80 / 100 },
-		{ 10000, ONE },
-		{ 16000, ONE * 106 / 100 },
+		{ 0, ONE * 75 / 100 },
+		{ 10000, ONE * 86 / 100 },
+		{ 16000, ONE * 95 / 100 },
 		{ 19680, ONE },			// top speed in the last gear
-		{ 23500, ONE * 86 / 100 },
+		{ 23500, ONE * 94 / 100 },
 	};
 
 	int revs, scale, i;
@@ -224,7 +245,37 @@ static void InitRealisticForces(CAR_DATA* cp, CAR_LOCALS* cl)
 		grip += GetSurfaceGrip(cp->hd.wheel[i].onGrass);
 
 	// wheels lock earlier on wet roads and grass
-	cl->brakeUse = cp->brakePressure * ((4050 + 500) * 4) / grip;
+	cl->brakeUse = cp->brakePressure * (DRY_FRICTION * 4) / grip;
+}
+
+// Turning grip which is left to a tyre when part of its grip is used to brake or accelerate
+static int GetTurnGrip(int used)
+{
+	return ONE - FIXEDH(used * used) * TYRE_SHARED_GRIP / 100;
+}
+
+// The engine slows the car when the throttle is released, more in low gears
+static int GetEngineBrake(CAR_DATA* cp)
+{
+	static const int gearBrake[4] = { 300, 240, 180, 140 };
+
+	return gearBrake[MIN(MAX(cp->hd.gear, 0), 3)] * MIN(MAX(cp->hd.revs, 0), 20000) / 20000;
+}
+
+// Replaces ORIGINAL_RESISTANCE, in 1/16. It's the same at the top speed of the car
+static int GetResistance(CAR_DATA* cp, int friction, int onGrass)
+{
+	int speed, topSpeed, topAirForce, roll, force;
+
+	speed = MAX(cp->hd.speed, 1);
+	topSpeed = MAX(ORIGINAL_TOP_SPEED * cp->ap.carCos->powerRatio / ONE, 50);
+	topAirForce = topSpeed * (ORIGINAL_RESISTANCE - SPEED_RESISTANCE) - ROLL_RESISTANCE;
+
+	roll = onGrass ? ROLL_RESISTANCE_GRASS : ROLL_RESISTANCE;
+	force = roll + speed * SPEED_RESISTANCE + topAirForce * speed / topSpeed * speed / topSpeed;
+
+	// forces are multiplied by the friction of the road, but it doesn't change the resistance
+	return MIN(force * 16 / speed, ORIGINAL_RESISTANCE * 16 * 2) * DRY_FRICTION / friction;
 }
 
 // Real tyres have the most grip just before they start to slide
@@ -398,6 +449,11 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 
 	*rearFS = 0x780 - *frontFS;
 
+#ifdef FEAT_REALISTIC_PHYSICS
+	if (cl->realistic && cp->thrust > 0 && cp->wheelspin == 0)
+		*rearFS = DRIVE_REAR_GRIP;
+#endif
+
 	if (cp->wheelspin != 0)
 	{
 		cp->thrust = FIXEDH(cp->ap.carCos->powerRatio * 5000);
@@ -410,7 +466,15 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 	}
 	else
 	{
-		if (cp->hd.wheel[0].onGrass == 0)
+		int moreFrontGrip = cp->hd.wheel[0].onGrass;
+
+#ifdef FEAT_REALISTIC_PHYSICS
+		// it makes the rear slide too easily
+		if (cl->realistic)
+			moreFrontGrip = 0;
+#endif
+
+		if (moreFrontGrip == 0)
 			*frontFS = (*frontFS * 36 - *frontFS) / 32;
 		else
 			*frontFS = (*frontFS * 40 - *frontFS) / 32;
@@ -438,7 +502,7 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 	if (cl->brakeUse > 0 && cp->hd.wheel[0].locked == 0)
 	{
 		int brakeUse = MIN(cl->brakeUse, ONE);
-		int turnGrip = ONE - FIXEDH(brakeUse * brakeUse) * 65 / 100;
+		int turnGrip = GetTurnGrip(brakeUse);
 
 		*frontFS = FIXEDH(*frontFS * turnGrip);
 		*rearFS = FIXEDH(*rearFS * turnGrip);
@@ -493,9 +557,10 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 	CAR_COSMETICS* car_cos;
 	int player_id;
 	int oldCutRoughness;
-	int rearThrust;
+	int rearThrust, driveForce;
 #ifdef FEAT_REALISTIC_PHYSICS
 	int frontBrake, rearBrake, realSlidevel, loadGrip, damagePull;
+	int roadFriction;
 #endif
 
 	oldSpeed = cp->hd.speed * 3 >> 1;
@@ -570,6 +635,9 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 		}
 
 		friction_coef = (forcefac * (32400 - wetness) >> 15) + 500;
+#ifdef FEAT_REALISTIC_PHYSICS
+		roadFriction = friction_coef;
+#endif
 
 		if (SurfacePtr != NULL)
 			wheel->onGrass = SurfacePtr->surface == SURF_GRASS;
@@ -698,6 +766,12 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 			}
 
 			slidevel = (pointVel[0] / 64) * (lfx / 64) + (pointVel[2] / 64) * (lfz / 64);
+#ifdef FEAT_REALISTIC_PHYSICS
+
+			// the original code ignores angles under 1 degree
+			if (cl->realistic)
+				slidevel = ((long long)pointVel[0] * lfx + (long long)pointVel[2] * lfz) >> 12;
+#endif
 			wheelspd = ABS((oldSpeed / 64) * (slidevel / 64));
 #ifdef FEAT_REALISTIC_PHYSICS
 			realSlidevel = slidevel;
@@ -736,12 +810,45 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 				if (wheel->locked == 0)
 				{
 					sidevel = FIXEDH(rearFS * slidevel);
+					driveForce = rearThrust;
+
+#ifdef FEAT_REALISTIC_PHYSICS
+					// the brake pedal and the burnout button work as in the original game
+					if (cl->realistic && cp->thrust >= 0 && cp->wheelspin == 0)
+					{
+						int maxForce, maxSide, used;
+
+						// engine force doesn't depend on the road, just the grip does
+						driveForce = driveForce * DRY_FRICTION / roadFriction;
+						maxForce = FIXEDH(DRIVE_MAX_FORCE * loadGrip);
+
+						if (driveForce > maxForce)
+						{
+							used = DRIVE_SPIN_USE;
+							driveForce = FIXEDH(maxForce * DRIVE_SPIN_GRIP);
+
+							// for the skid marks and sound
+							cp->hd.rear_vel = MAX(cp->hd.rear_vel, 16000);
+						}
+						else
+						{
+							used = MIN(driveForce * ONE / maxForce, DRIVE_SPIN_USE);
+						}
+
+						// just the limit is lower, small corrections still work
+						maxSide = FIXEDH(rearFS * FIXEDH(FIXEDH(TYRE_MAX_GRIP * loadGrip) * GetTurnGrip(used)));
+						sidevel = MIN(MAX(sidevel, -maxSide), maxSide);
+
+						if (cp->thrust == 0 && cp->hd.wheel_speed > 0)
+							driveForce -= GetEngineBrake(cp) * DRY_FRICTION / roadFriction;
+					}
+#endif
 
 					if (handlingType[cp->hndType].autoBrakeOn != 0 && 0 < sidevel * cp->wheel_angle)
 						cp->hd.autoBrake = -1;
 
-					force.vx = -lfz * rearThrust;
-					force.vz = lfx * rearThrust;
+					force.vx = -lfz * driveForce;
+					force.vz = lfx * driveForce;
 #ifdef FEAT_REALISTIC_PHYSICS
 
 					if (rearBrake != 0)
@@ -800,6 +907,16 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 
 			force.vx += (susForce * surfaceNormal[0] - sidevel * lfx) - cl->vel[0] * 12;
 			force.vz += (susForce * surfaceNormal[2] - sidevel * lfz) - cl->vel[2] * 12;
+
+#ifdef FEAT_REALISTIC_PHYSICS
+			if (cl->realistic)
+			{
+				int resistance = GetResistance(cp, roadFriction, wheel->onGrass) - ORIGINAL_RESISTANCE * 16;
+
+				force.vx -= (cl->vel[0] >> 4) * resistance;
+				force.vz -= (cl->vel[2] >> 4) * resistance;
+			}
+#endif
 
 			// apply speed reduction by water
 			if ((wheel->surface & 7) == 1)
