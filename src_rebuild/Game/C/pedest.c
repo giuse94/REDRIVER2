@@ -25,6 +25,9 @@
 #include "system.h"
 #include "handling.h"
 #include "draw.h"
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+#include "carcamera.h"
+#endif
 
 #include "ASM/rndrasm.h"
 
@@ -1147,6 +1150,10 @@ void SetupGetOutCar(LPPEDESTRIAN pPed, CAR_DATA* pCar, int side)
 		player[playerId].cameraPos.vx = pCar->hd.where.t[0] - (FIXED(xOfs * RCOS(carDir)) - FIXED(RSIN(carDir) * 800));
 		player[playerId].cameraPos.vy = -200 - pCar->hd.where.t[1];
 		player[playerId].cameraPos.vz = pCar->hd.where.t[2] + (FIXED(xOfs * RSIN(carDir)) + FIXED(RCOS(carDir) * 800));
+
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+		StartCarCamera(playerId, pCar, pPed);
+#endif
 	}
 
 	pPed->frame1 = 0;
@@ -1198,6 +1205,10 @@ void SetupGetInCar(LPPEDESTRIAN pPed)
 		player[playerId].cameraPos.vx = carToGetIn->hd.where.t[0] - (FIXED(xOfs * RCOS(carDir)) - FIXED(RSIN(carDir) * 800));
 		player[playerId].cameraPos.vy = -200 - carToGetIn->hd.where.t[1];
 		player[playerId].cameraPos.vz = carToGetIn->hd.where.t[2] + (FIXED(xOfs * RSIN(carDir)) + FIXED(RCOS(carDir) * 800));
+
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+		StartCarCamera(playerId, carToGetIn, pPed);
+#endif
 	}
 
 #ifdef FEAT_TANNER_SAY_HEY_ON_ENTER_CAR

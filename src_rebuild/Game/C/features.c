@@ -26,6 +26,9 @@
 #ifdef FEAT_CHANGING_SKY
 #include "daynight.h"
 #endif
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+#include "carcamera.h"
+#endif
 #ifdef FEAT_NAVIGATOR
 #include "navigator.h"
 #include "navshortcuts.h"
@@ -156,6 +159,9 @@ FEATURE gFeatures[] =
 #endif
 #ifdef FEAT_TANNER_SAY_HEY_ON_ENTER_CAR
 	{ "Always say Hey", FEATURE_OTHER, &gAlwaysSayHeyOnEnterCar, 1, NULL },
+#endif
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+	{ "Cinematic car camera", FEATURE_OTHER, &gCinematicCarCamera, 1, NULL },
 #endif
 #ifdef FEAT_SURVIVAL_CAR_SELECT
 	{ "Survival car select (next game)", FEATURE_OTHER, &gSurvivalCarSelect, 1, NULL },

@@ -20,6 +20,9 @@
 #include "map.h"
 #include "pedest.h"
 #include "cell.h"
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+#include "carcamera.h"
+#endif
 
 VECTOR gCameraOffset = { 0};
 VECTOR camera_position = { 0, 380, 0, 0 };
@@ -166,6 +169,9 @@ void InitCamera(PLAYER *lp)
 				TargetCar = 0;
 			}
 
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+			if (!PlaceCarCamera(lp))
+#endif
 			PlaceCameraAtLocation(lp, 0);
 		}
 

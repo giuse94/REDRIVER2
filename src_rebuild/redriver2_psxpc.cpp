@@ -47,6 +47,9 @@
 #ifdef FEAT_CHANGING_SKY
 #include "C/daynight.h"
 #endif
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+#include "C/carcamera.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -656,6 +659,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_DAY_NIGHT_CYCLE
 		ini_sget(config, "game", "dayNightCycle", "%d", &gDayNightCycle);
+#endif
+#ifdef FEAT_CINEMATIC_CAR_CAMERA
+		ini_sget(config, "game", "cinematicCarCamera", "%d", &gCinematicCarCamera);
 #endif
 		
 	
