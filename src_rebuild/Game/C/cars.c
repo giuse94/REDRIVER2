@@ -19,6 +19,9 @@
 #include "convert.h"
 #include "glaunch.h"
 #include "ASM/rndrasm.h"
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 struct plotCarGlobals
 {
@@ -509,6 +512,11 @@ void ComputeCarLightingLevels(CAR_DATA* cp, char detail)
 
 	if ((M_BIT(gTimeOfDay) & (M_BIT(TIME_DAWN) | M_BIT(TIME_DUSK))) && (cp->id & 15) == (CameraCnt & 15))
 		doLight = 1;
+
+#ifdef FEAT_CHANGING_SKY
+	if (gDayNightActive && (cp->id & 15) == (CameraCnt & 15))
+		doLight = 1;
+#endif
 
 	if (doLight)
 	{

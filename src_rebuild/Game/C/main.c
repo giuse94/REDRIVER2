@@ -69,6 +69,9 @@
 #ifdef FEAT_REALISTIC_PHYSICS
 #include "wheelforces.h"
 #endif
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 int levelstartpos[8][4] = {
 	{ 4785, -1024, -223340, 0},
@@ -506,6 +509,10 @@ void State_GameInit(void* param)
 
 	LoadMission(gCurrentMissionNumber);
 
+#ifdef FEAT_CHANGING_SKY
+	InitDayNight();
+#endif
+
 	if (gCurrentMissionNumber == 38)
 		residentCarModels[SPECIAL_CAR_SLOT] = 9;
 
@@ -613,6 +620,10 @@ void State_GameInit(void* param)
 		IconsLoaded = 1;
 		LoadSky();
 		LoadFont(NULL);
+
+#ifdef FEAT_CHANGING_SKY
+		LoadDayNightData();
+#endif
 	}
 
 	ClearMem((char*)car_data, sizeof(car_data));
@@ -872,6 +883,10 @@ void StepSim(void)
 	{
 		DawnCount++;
 	}
+
+#ifdef FEAT_CHANGING_SKY
+	StepDayNight();
+#endif
 
 	SetUpTrafficLightPhase();
 	MoveSmashable_object();
@@ -1386,7 +1401,14 @@ void StepGame(void)
 		NightAmbient = 128;
 	}
 
+#ifdef FEAT_CHANGING_SKY
+	if (gDayNightActive)
+		NightAmbient = GetDayNightAmbient();
+
+	if (gWeather == WEATHER_RAIN && IsLightningAllowed())
+#else
 	if (gWeather == WEATHER_RAIN)
+#endif
 	{
 		DoLightning();
 		DoThunder();

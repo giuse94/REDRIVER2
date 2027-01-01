@@ -25,6 +25,9 @@
 #include "glaunch.h"
 #include "shadow.h"
 #include "players.h"
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 struct BOUND_BOX
 {
@@ -1560,7 +1563,11 @@ void CheckCarEffects(CAR_DATA* cp, int player_id)
 	// should be on asphalt
 	if (skidsound != 0 && ((cp->hd.wheel[1].surface & 0x80) == 0 || (cp->hd.wheel[3].surface & 0x80) == 0))
 	{
+#ifdef FEAT_CHANGING_SKY
+		if (IsRoadWet())
+#else
 		if (gWeather - 1U < 2)
+#endif
 			desired_skid = -1;
 		else
 			desired_skid = 7;
@@ -1615,7 +1622,11 @@ void CheckCarEffects(CAR_DATA* cp, int player_id)
 		if (wheel2 > wnse)
 			wnse = wheel2;
 
+#ifdef FEAT_CHANGING_SKY
+		if (!IsRoadWet())
+#else
 		if (gWeather - 1U > 1)
+#endif
 		{
 			if (wnse != 0)
 				desired_wheel = wnse + 8;

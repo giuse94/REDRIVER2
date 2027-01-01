@@ -7,6 +7,9 @@
 #include "tile.h"
 
 #include "ASM/rndrasm.h"
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 #ifdef DYNAMIC_LIGHTING
 void Tile1x1Lit(MODEL* model)
@@ -240,6 +243,16 @@ void DrawTILES(PACKED_CELL_OBJECT** tiles, int tile_amount)
 
 	previous_matrix = -1;
 
+#ifdef FEAT_CHANGING_SKY
+	if (gDayNightActive)
+	{
+		// up to a quarter darker, like below
+		u_int col;
+		col = (plotContext.colour & 255) * (ONE * 4 - GetOvercast()) / (ONE * 4);
+		plotContext.colour = col << 16 | col << 8 | col | 0x2C000000;
+	}
+	else
+#endif
 	if (gWeather - 1U < 2)
 	{
 		u_int col;

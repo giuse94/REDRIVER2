@@ -9,6 +9,9 @@
 #include "debris.h"
 #include "players.h"
 #include "draw.h"
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 struct RGB16
 {
@@ -503,6 +506,18 @@ void DrawLensFlare(void)
 
 	source = sun_source;
 
+#ifdef FEAT_CHANGING_SKY
+	int visibility = ONE;
+
+	if (gDayNightActive)
+	{
+		visibility = GetSunVisibility();
+
+		if (visibility == 0)
+			return;
+	}
+	else
+#endif
 	if (gWeather - 1U <= 1 || (M_BIT(gTimeOfDay) & (M_BIT(TIME_DAWN) | M_BIT(TIME_DUSK))))
 		return;
 	
@@ -510,6 +525,10 @@ void DrawLensFlare(void)
 		col.r = 128;
 	else
 		col.r = 254;
+
+#ifdef FEAT_CHANGING_SKY
+	col.r = col.r * visibility / ONE;
+#endif
 
 	flare_col = 0;
 
@@ -576,6 +595,10 @@ void DrawLensFlare(void)
 			col.r = 64;
 			col.b = 64;
 			col.g = 64;
+
+#ifdef FEAT_CHANGING_SKY
+			col.r = col.g = col.b = 64 * visibility / ONE;
+#endif
 			
 			gte_ldv0(&moon_shadow_position[GameLevel]);
 			gte_rtps();
@@ -685,6 +708,12 @@ void DrawLensFlare(void)
 int gTunnelNum = -1;
 int skyFade;
 
+#ifdef FEAT_CHANGING_SKY
+// [A] the sky which fades over the other one is being drawn
+static int drawNextSky = 0;
+static int nextSkyPage = 0;
+#endif
+
 // [D] [T]
 void TunnelSkyFade(void)
 {
@@ -764,6 +793,18 @@ void calc_sky_brightness(RGB16* skycolor)
 	int dawn;
 	dawn = DawnCount >> 5;
 
+#ifdef FEAT_CHANGING_SKY
+	if (gDayNightActive)
+	{
+		CVECTOR colour;
+		GetSkyColour(&colour, drawNextSky);
+
+		skycolor->r = colour.r;
+		skycolor->g = colour.g;
+		skycolor->b = colour.b;
+	}
+	else
+#endif
 	if(M_BIT(gTimeOfDay) & (M_BIT(TIME_DAWN) | M_BIT(TIME_DUSK)))
 	{
 		if (gTimeOfDay == TIME_DAWN)
@@ -862,6 +903,21 @@ void PlotSkyPoly(POLYFT4* polys, int skytexnum, unsigned char r, unsigned char g
 		poly->clut = skyclut[skytexnum];
 		poly->tpage = skytpage[skytexnum];
 
+#ifdef FEAT_CHANGING_SKY
+		if (drawNextSky)
+		{
+			// every page has its own texture
+			if ((skytexnum & 3) >> 1 != nextSkyPage)
+				return;
+
+			// it's added to what is behind
+			setSemiTrans(poly, 1);
+			poly->tpage |= 0x20;
+
+			addPrim(current->ot + OTSIZE - 2, poly);
+		}
+		else
+#endif
 		addPrim(current->ot + OTSIZE - 1, poly);
 
 #if USE_PGXP && USE_EXTENDED_PRIM_POINTERS
@@ -952,6 +1008,48 @@ void PlotHorizonMDL(MODEL* model, int horizontaboffset, RGB16* skycolor)
 	}
 }
 
+#ifdef FEAT_CHANGING_SKY
+static void ScaleSkyColour(RGB16* skycolor, int scale)
+{
+	skycolor->r = skycolor->r * scale / ONE;
+	skycolor->g = skycolor->g * scale / ONE;
+	skycolor->b = skycolor->b * scale / ONE;
+}
+
+// [A] Adds the next sky to the current one, which is darker by the same amount
+static void DrawNextSky(void)
+{
+	RGB16 skycolor;
+	DR_PSYX_TEX* tex;
+
+	drawNextSky = 1;
+
+	calc_sky_brightness(&skycolor);
+	ScaleSkyColour(&skycolor, GetSkyFade());
+
+	// primitives added last are drawn first, so start from going back to VRAM textures
+	tex = (DR_PSYX_TEX*)current->primptr;
+	SetPsyXTexture(tex, 0, 0, 0);
+	addPrim(current->ot + OTSIZE - 2, tex);
+	current->primptr += sizeof(DR_PSYX_TEX);
+
+	for (nextSkyPage = 0; nextSkyPage < 2; nextSkyPage++)
+	{
+		PlotHorizonMDL(modelpointers[0], HorizonLookup[GameLevel][0], &skycolor);
+		PlotHorizonMDL(modelpointers[2], HorizonLookup[GameLevel][1], &skycolor);
+		PlotHorizonMDL(modelpointers[3], HorizonLookup[GameLevel][2], &skycolor);
+		PlotHorizonMDL(modelpointers[1], HorizonLookup[GameLevel][3], &skycolor);
+
+		tex = (DR_PSYX_TEX*)current->primptr;
+		SetPsyXTexture(tex, GetNextSkyTexture(nextSkyPage), 256, 256);
+		addPrim(current->ot + OTSIZE - 2, tex);
+		current->primptr += sizeof(DR_PSYX_TEX);
+	}
+
+	drawNextSky = 0;
+}
+#endif
+
 // [D] [T]
 void DrawSkyDome(void)
 {
@@ -959,6 +1057,11 @@ void DrawSkyDome(void)
 	VECTOR skyOfs = dummy;
 
 	calc_sky_brightness(&skycolor);
+
+#ifdef FEAT_CHANGING_SKY
+	if (gDayNightActive && GetSkyFade() > 0)
+		ScaleSkyColour(&skycolor, ONE - GetSkyFade());
+#endif
 
 	skyOfs.vy = sky_y_offset[GameLevel];
 	gte_SetRotMatrix(&inv_camera_matrix);
@@ -983,6 +1086,11 @@ void DrawSkyDome(void)
 	PlotHorizonMDL(modelpointers[2], HorizonLookup[GameLevel][1], &skycolor);
 	PlotHorizonMDL(modelpointers[3], HorizonLookup[GameLevel][2], &skycolor);
 	PlotHorizonMDL(modelpointers[1], HorizonLookup[GameLevel][3], &skycolor);
+#endif
+
+#ifdef FEAT_CHANGING_SKY
+	if (gDayNightActive && GetSkyFade() > 0)
+		DrawNextSky();
 #endif
 
 }

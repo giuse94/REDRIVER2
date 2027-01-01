@@ -17,6 +17,9 @@
 #ifdef FEAT_REALISTIC_PHYSICS
 #include "wheelforces.h"
 #endif
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 char AnalogueUnpack[16] = { 
 	0, -51, -63, -75, -87, -99, -111, -123,
@@ -149,6 +152,9 @@ int SaveReplayToBuffer(char *buffer)
 #endif
 #ifdef FEAT_REALISTIC_PHYSICS
 	header->reserved2[2] = gRealisticPhysicsActive ? REALISTIC_REPLAY_MAGIC : 0;
+#endif
+#ifdef FEAT_CHANGING_SKY
+	SaveDayNightSettings(&header->reserved2[3]);
 #endif
 
 	// write each stream data
@@ -295,6 +301,9 @@ int LoadReplayFromBuffer(char *buffer)
 #endif
 #ifdef FEAT_REALISTIC_PHYSICS
 	gRealisticPhysicsActive = header->reserved2[2] == REALISTIC_REPLAY_MAGIC;
+#endif
+#ifdef FEAT_CHANGING_SKY
+	LoadDayNightSettings(&header->reserved2[3]);
 #endif
 
 	return 1;

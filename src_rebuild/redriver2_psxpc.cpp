@@ -44,6 +44,9 @@
 #ifdef FEAT_REALISTIC_PHYSICS
 #include "C/wheelforces.h"
 #endif
+#ifdef FEAT_CHANGING_SKY
+#include "C/daynight.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -647,6 +650,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_REALISTIC_PHYSICS
 		ini_sget(config, "game", "realisticPhysics", "%d", &gRealisticPhysics);
+#endif
+#ifdef FEAT_DYNAMIC_WEATHER
+		ini_sget(config, "game", "dynamicWeather", "%d", &gDynamicWeather);
 #endif
 		
 	

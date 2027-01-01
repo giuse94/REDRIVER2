@@ -23,6 +23,9 @@
 #include "gamesnd.h"
 
 #include "ASM/rndrasm.h"
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 struct DAMAGED_LAMP
 {
@@ -3521,6 +3524,11 @@ void HandleDebris(void)
 
 			if (gRainCount > MAX_RAIN_DROPS)
 				gRainCount = MAX_RAIN_DROPS;
+
+#ifdef FEAT_CHANGING_SKY
+			if (GetRainDropCount() >= 0)
+				gRainCount = GetRainDropCount();
+#endif
 		}
 	}
 }
@@ -3812,6 +3820,10 @@ void AddRainDrops(void)
 	if (pauseflag != 0 || NoRainIndoors != 0)
 		return;
 
+#ifdef FEAT_CHANGING_SKY
+	// it changes the grip, so it must not depend on drawing
+	if (!gDayNightActive)
+#endif
 	wetness += count / 6;
 
 	if (wetness > 7000)

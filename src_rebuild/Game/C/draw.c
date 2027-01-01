@@ -15,6 +15,9 @@
 #include "debris.h"
 #include "ASM/rndrasm.h"
 #include "event.h"
+#ifdef FEAT_CHANGING_SKY
+#include "daynight.h"
+#endif
 
 MATRIX aspect =
 {
@@ -190,6 +193,14 @@ void DrawSprites(PACKED_CELL_OBJECT** sprites, int numFound)
 
 	lightLevel = (lightdd >> 18) + 32 & 255;
 
+#ifdef FEAT_CHANGING_SKY
+	// the ambient light of a clear day doesn't change it
+	if (gDayNightActive && gTimeOfDay == TIME_DAY)
+	{
+		lightLevel = (lightLevel * 2 * NightAmbient) >> 8;
+	}
+	else
+#endif
 	if (gWeather > WEATHER_NONE && gTimeOfDay == TIME_DAY || (M_BIT(gTimeOfDay) & (M_BIT(TIME_DAWN) | M_BIT(TIME_DUSK))))
 	{
 		lightLevel = (lightLevel * 2 * NightAmbient) >> 8;
@@ -318,10 +329,48 @@ void DrawSprites(PACKED_CELL_OBJECT** sprites, int numFound)
 	current->primptr = plotContext.primptr;
 }
 
+#ifdef FEAT_CHANGING_SKY
+// [A] Mixes the light of a clear day, different for each side, with the flat one used in the other cases
+static void SetupMixedPlaneColours(u_int ambient)
+{
+	static const u_char sunlit[8] = { 128, 120, 103, 52, 48, 52, 103, 120 };
+	static const u_char flat[8] = { 0, 1, 3, 8, 10, 8, 3, 1 };
+
+	u_int scale, add;
+	int i, sunlight;
+
+	sunlight = GetSunlight();
+
+	for (i = 0; i < 8; i++)
+	{
+		scale = 128 + (sunlit[i] - 128) * sunlight / ONE;
+
+		// clear nights are the same on all sides
+		if (gTimeOfDay == TIME_NIGHT)
+			add = flat[i] * GetOvercast() / ONE;
+		else
+			add = flat[i] * (ONE - sunlight) / ONE;
+
+		plotContext.planeColours[i] =
+			((ambient >> 16 & 255) * scale / 128 + add) << 16 |
+			((ambient >> 8 & 255) * scale / 128 + add) << 8 |
+			((ambient & 255) * scale / 128 + add);
+	}
+}
+#endif
+
 // [D] [T]
 void SetupPlaneColours(u_int ambient)
 {
 	u_int r, g, b;
+
+#ifdef FEAT_CHANGING_SKY
+	if (gDayNightActive)
+	{
+		SetupMixedPlaneColours(ambient);
+		return;
+	}
+#endif
 
 	if (gWeather == 0 && (M_BIT(gTimeOfDay) & (M_BIT(TIME_DAWN) | M_BIT(TIME_DUSK))) == 0)
 	{
