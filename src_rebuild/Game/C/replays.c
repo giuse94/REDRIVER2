@@ -14,6 +14,9 @@
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
+#ifdef FEAT_AUTO_BRAKE_OPTION
+#include "wheelforces.h"
+#endif
 
 char AnalogueUnpack[16] = { 
 	0, -51, -63, -75, -87, -99, -111, -123,
@@ -143,6 +146,9 @@ int SaveReplayToBuffer(char *buffer)
 #ifdef FEAT_FUEL
 	header->reserved2[0] = gFuelActive ? FUEL_REPLAY_MAGIC : 0;
 	header->reserved2[1] = gHaveStoredData ? MissionStartData.PlayerPos.fuel : 0;
+#endif
+#ifdef FEAT_AUTO_BRAKE_OPTION
+	header->reserved2[2] = gAutoBrakeActive ? 0 : NO_AUTO_BRAKE_REPLAY_MAGIC;
 #endif
 
 	// write each stream data
@@ -286,6 +292,9 @@ int LoadReplayFromBuffer(char *buffer)
 #ifdef FEAT_FUEL
 	gFuelActive = header->reserved2[0] == FUEL_REPLAY_MAGIC;
 	MissionStartData.PlayerPos.fuel = gFuelActive ? header->reserved2[1] : 0;
+#endif
+#ifdef FEAT_AUTO_BRAKE_OPTION
+	gAutoBrakeActive = header->reserved2[2] != NO_AUTO_BRAKE_REPLAY_MAGIC;
 #endif
 
 	return 1;

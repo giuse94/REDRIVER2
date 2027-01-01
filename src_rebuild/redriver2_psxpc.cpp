@@ -41,6 +41,9 @@
 #ifdef FEAT_FUEL
 #include "C/fuel.h"
 #endif
+#ifdef FEAT_AUTO_BRAKE_OPTION
+#include "C/wheelforces.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -641,6 +644,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_FUEL
 		ini_sget(config, "game", "fuelConsumption", "%d", &gFuelConsumption);
+#endif
+#ifdef FEAT_AUTO_BRAKE_OPTION
+		ini_sget(config, "game", "autoBrake", "%d", &gAutoBrake);
 #endif
 		
 	

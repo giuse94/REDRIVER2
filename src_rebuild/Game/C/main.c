@@ -66,6 +66,9 @@
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
+#ifdef FEAT_AUTO_BRAKE_OPTION
+#include "wheelforces.h"
+#endif
 
 int levelstartpos[8][4] = {
 	{ 4785, -1024, -223340, 0},
@@ -645,6 +648,9 @@ void State_GameInit(void* param)
 	InitThrownBombs();
 #ifdef FEAT_FUEL
 	InitFuel();
+#endif
+#ifdef FEAT_AUTO_BRAKE_OPTION
+	InitAutoBrake();
 #endif
 
 	for (i = 0; i < numPlayersToCreate; i++)

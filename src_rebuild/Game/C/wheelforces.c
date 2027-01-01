@@ -13,6 +13,9 @@
 #include "glaunch.h"
 #include "system.h"
 #include "cutscene.h"
+#ifdef FEAT_AUTO_BRAKE_OPTION
+#include "cutrecorder.h"
+#endif
 
 #define GRAVITY_FORCE		(-7456)			// D1 has -10922
 
@@ -35,6 +38,22 @@ HANDLING_TYPE handlingType[7] =
 	{ 32, 1, 0, 1 },
 	{ 29, 0, 0, 0 }
 };
+
+#ifdef FEAT_AUTO_BRAKE_OPTION
+int gAutoBrake = 1;
+int gAutoBrakeActive = 1;
+
+// called at the start of every game, restart and replay
+void InitAutoBrake(void)
+{
+	// recorded chases are always played with the original handling
+	if (_CutRec_IsOn())
+		gAutoBrakeActive = 1;
+	// replays use the setting they were recorded with, or they go out of sync
+	else if (NoPlayerControl == 0)
+		gAutoBrakeActive = gAutoBrake;
+}
+#endif
 
 // [D] [T]
 void StepCars(void)
@@ -70,6 +89,12 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 		*frontFS = 820;
 
 	autoBrake = cp->hd.autoBrake;
+
+#ifdef FEAT_AUTO_BRAKE_OPTION
+	// AI and cutscene cars need the original handling
+	if (!gAutoBrakeActive && cp->controlType == CONTROL_TYPE_PLAYER)
+		autoBrake = 0;
+#endif
 
 	if (cp->wheelspin == 0 && hp->autoBrakeOn != 0 && autoBrake > 0 && cp->hd.wheel_speed > 0)
 	{
