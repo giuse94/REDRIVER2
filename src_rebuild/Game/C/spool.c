@@ -23,6 +23,9 @@
 #include "civ_ai.h"
 #include "camera.h"
 #include "dr2roads.h"
+#ifdef FEAT_DAY_NIGHT_CYCLE
+#include "nighttextures.h"
+#endif
 
 #define SPOOL_REGION	0
 #define SPOOL_TPAGE		1
@@ -533,6 +536,10 @@ void SendTPage(void)
 				tsetcounter = 0;
 				tsetpos = 0;
 			}
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+			UpdateSpooledTexture(tpage2send);
+#endif
 
 #if USE_PC_FILESYSTEM
 			if(gContentOverride)

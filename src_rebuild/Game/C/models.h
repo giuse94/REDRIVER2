@@ -24,6 +24,9 @@ extern int num_models_in_pack;
 
 extern int CleanSpooledModelSlots();
 extern void ProcessModel(int modelIdx);
+#ifdef FEAT_DAY_NIGHT_CYCLE
+extern void UpdateLitSprites(void);
+#endif
 
 extern void ProcessMDSLump(char *lump_file, int lump_size); // 0x00064CFC
 

@@ -9,6 +9,13 @@
 #include "main.h"
 #include "debris.h"
 #include "sky.h"
+#include "cars.h"
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+#include "nighttextures.h"
+#include "models.h"
+#include "objanim.h"
+#endif
 
 #include "PsyX/PsyX_render.h"
 
@@ -33,6 +40,21 @@
 
 // drops added in a frame when it rains most. Original rain goes from 0 to 32
 #define RAIN_MAX_DROPS			28
+
+#define MIN_CYCLE_MINUTES		4
+#define MAX_CYCLE_MINUTES		1440
+
+// street lights and headlights, as a part of dusk and dawn
+#define DUSK_LIGHTS_ON			(ONE * 6 / 10)
+#define DAWN_LIGHTS_OFF			(ONE * 4 / 10)
+
+// Part of dusk and dawn where walls still have the light of the sun.
+// The rest is the same light as in the original dusk
+#define SUNLIGHT_PART			(ONE * 3 / 10)
+
+// how much the original sky changes its brightness
+#define DUSK_SKY_LEVELS			117
+#define DAWN_SKY_LEVELS			100
 
 // size of a sky in SKY*.RAW, and place of its textures
 #define SKY_SIZE				0x10000
@@ -71,19 +93,28 @@ static const int weatherStageTime[NUM_WEATHER_STAGES][2] =
 	{ 60, 120 },
 };
 
+#ifdef FEAT_DAY_NIGHT_CYCLE
+// parts of a full day, out of 12. The order is the same as TIMEOFDAY
+static const int timeParts[4] = { 1, 6, 1, 4 };
+#endif
+
 // what makes a replay the same as the recorded game
 struct DAYNIGHT_SETTINGS
 {
 	int dynamicWeather;
+	int dayMinutes;		// 0 if the time doesn't change
 	int startTime;
 	int startWeather;
 	u_int seed;
 };
 
 int gDynamicWeather = 0;
+int gDayNightCycle = 0;
 int gDayNightActive = 0;
 
 static DAYNIGHT_SETTINGS settings;
+
+static int timeStep;			// steps from the beginning of the current time of day
 
 static u_int weatherSeed;
 static int weatherStage;
@@ -111,6 +142,31 @@ static int GetWeatherRandom(int min, int max)
 	weatherSeed = weatherSeed * 1103515245 + 12345;
 
 	return min + (int)((weatherSeed >> 16 & 0x7fff) * (max - min) / 0x7fff);
+}
+
+// steps of the current time of day
+static int GetTimeLength(void)
+{
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	return settings.dayMinutes * 60 * STEPS_PER_SECOND / 12 * timeParts[gTimeOfDay];
+#else
+	return 1;
+#endif
+}
+
+// 0..ONE
+static int GetTimeProgress(void)
+{
+	return (int)((long long)timeStep * ONE / GetTimeLength());
+}
+
+// how much dawn or dusk have changed the sky
+static int GetSkyLevel(void)
+{
+	if (settings.dayMinutes == 0)
+		return DawnCount >> 5;
+
+	return GetTimeProgress() * (gTimeOfDay == TIME_DAWN ? DAWN_SKY_LEVELS : DUSK_SKY_LEVELS) / ONE;
 }
 
 static void SetWeatherStage(int stage)
@@ -147,26 +203,85 @@ static void ShowSky(int sky)
 	LoadImage(&rect, (u_long*)(skyData + sky * SKY_SIZE));
 }
 
+#ifdef FEAT_DAY_NIGHT_CYCLE
+// everything else which is different at night
+static void UpdateNight(void)
+{
+	gNight = gTimeOfDay == TIME_NIGHT;
+
+	SetCityTextures(gNight);
+	InitCyclingPals();
+	UpdateLitSprites();
+}
+
+static void StepTime(void)
+{
+	int i;
+
+	// the original dawn and dusk are not used
+	DawnCount = 0;
+
+	// headlights don't go on all together
+	if (AreLightsOn(0))
+	{
+		for (i = 0; i < MAX_CARS; i++)
+		{
+			if (lightsOnDelay[i] > 0)
+				lightsOnDelay[i]--;
+		}
+	}
+
+	if (++timeStep < GetTimeLength())
+		return;
+
+	timeStep = 0;
+	gTimeOfDay = (gTimeOfDay + 1) & 3;
+
+	if (gTimeOfDay == TIME_DUSK)
+	{
+		for (i = 0; i < MAX_CARS; i++)
+			lightsOnDelay[i] = i * 11;
+	}
+	else if (gTimeOfDay == TIME_NIGHT || gTimeOfDay == TIME_DAWN)
+	{
+		UpdateNight();
+	}
+}
+#endif
+
 // call it after the mission is loaded, before the city. Every game, restart and replay goes here
 void InitDayNight(void)
 {
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	// the next city is loaded with its own textures
+	if (NewLevel)
+		FreeCityTextures();
+#endif
+
 	// a replay changes the sky in the same way as the recorded game
 	if (NoPlayerControl == 0)
 	{
-		settings.dynamicWeather = gDynamicWeather && GameType == GAME_TAKEADRIVE && NumPlayers == 1;
+		settings.dynamicWeather = gDynamicWeather != 0;
+		settings.dayMinutes = gDayNightCycle > 0 ? MIN(MAX(gDayNightCycle, MIN_CYCLE_MINUTES), MAX_CYCLE_MINUTES) : 0;
 		settings.startTime = gTimeOfDay;
 		settings.startWeather = gWeather;
 		settings.seed = (u_int)time(NULL);
 	}
 
-	gDayNightActive = settings.dynamicWeather && GameType == GAME_TAKEADRIVE && NumPlayers == 1;
+	gDayNightActive = (settings.dynamicWeather || settings.dayMinutes) && GameType == GAME_TAKEADRIVE && NumPlayers == 1;
 
 	if (!gDayNightActive)
+	{
+		ClearMem((char*)&settings, sizeof(settings));
 		return;
+	}
 
 	gTimeOfDay = settings.startTime;
 	gWeather = currentWeather = settings.startWeather;
 	gNight = gTimeOfDay == TIME_NIGHT;
+
+	// day and night start from the middle, or it takes too long to see a change
+	timeStep = gTimeOfDay == TIME_DAY || gTimeOfDay == TIME_NIGHT ? GetTimeLength() / 2 : 0;
 
 	weatherSeed = settings.seed;
 
@@ -191,6 +306,12 @@ void InitDayNight(void)
 
 	if (NewLevel == 0 && skyData)
 		ShowSky(skyShown);
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	// same for the textures of the city
+	if (NewLevel == 0 && settings.dayMinutes)
+		UpdateNight();
+#endif
 }
 
 // Skies fade one over the other, but VRAM has room just for one.
@@ -247,6 +368,10 @@ static void FreeDayNightData(void)
 	free(skyData);
 	skyData = NULL;
 
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	FreeCityTextures();
+#endif
+
 	for (sky = 0; sky < NUM_SKIES; sky++)
 	{
 		for (page = 0; page < 2; page++)
@@ -285,6 +410,11 @@ void LoadDayNightData(void)
 
 	for (sky = 0; sky < NUM_SKIES; sky++)
 		CreateSkyTextures(sky);
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	if (settings.dayMinutes && !LoadCityTextures())
+		printWarning("Day and night: can't load the textures\n");
+#endif
 }
 
 static void StepWeather(void)
@@ -345,6 +475,11 @@ void StepDayNight(void)
 	if (!gDayNightActive)
 		return;
 
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	if (settings.dayMinutes)
+		StepTime();
+#endif
+
 	StepWeather();
 	StepSky();
 }
@@ -357,16 +492,49 @@ int GetOvercast(void)
 // Walls have a different light on each side only in a clear day. ONE is the full effect
 int GetSunlight(void)
 {
-	if (gTimeOfDay != TIME_DAY)
-		return 0;
+	int progress, sunlight;
 
-	return ONE - GetOvercast();
+	sunlight = gTimeOfDay == TIME_DAY ? ONE : 0;
+
+	if (settings.dayMinutes)
+	{
+		progress = GetTimeProgress();
+
+		if (gTimeOfDay == TIME_DUSK)
+			sunlight = MAX(ONE - progress * ONE / SUNLIGHT_PART, 0);
+		else if (gTimeOfDay == TIME_DAWN)
+			sunlight = MAX(ONE - (ONE - progress) * ONE / SUNLIGHT_PART, 0);
+	}
+
+	return sunlight * (ONE - GetOvercast()) / ONE;
+}
+
+// Light of dusk, and of dawn when it goes backwards. It starts from day and ends with the same light as night
+static int GetDuskAmbient(int progress)
+{
+	int clear;
+
+	if (progress < SUNLIGHT_PART)
+		clear = Lerp(128, 96, progress * ONE / SUNLIGHT_PART);
+	else
+		clear = Lerp(96, 45, (progress - SUNLIGHT_PART) * ONE / (ONE - SUNLIGHT_PART));
+
+	return Lerp(clear, Lerp(78, 45, progress), GetOvercast());
 }
 
 // same values as the original ones, but clear and overcast are mixed
 int GetDayNightAmbient(void)
 {
 	int clear, overcast;
+
+	if (settings.dayMinutes)
+	{
+		if (gTimeOfDay == TIME_DUSK)
+			return GetDuskAmbient(GetTimeProgress());
+
+		if (gTimeOfDay == TIME_DAWN)
+			return GetDuskAmbient(ONE - GetTimeProgress());
+	}
 
 	switch (gTimeOfDay)
 	{
@@ -394,6 +562,20 @@ int IsLightningAllowed(void)
 	return !gDayNightActive || rainSteps == 0 || rainSteps == RAIN_FADE_STEPS;
 }
 
+int AreLightsOn(int original)
+{
+	if (!gDayNightActive || settings.dayMinutes == 0)
+		return original;
+
+	if (gTimeOfDay == TIME_DUSK)
+		return GetTimeProgress() >= DUSK_LIGHTS_ON;
+
+	if (gTimeOfDay == TIME_DAWN)
+		return GetTimeProgress() < DAWN_LIGHTS_OFF;
+
+	return gTimeOfDay == TIME_NIGHT;
+}
+
 int IsRoadWet(void)
 {
 	if (gDayNightActive)
@@ -417,23 +599,27 @@ int GetSkyFade(void)
 	return skyFadeSteps * ONE / SKY_FADE_STEPS;
 }
 
+int IsMoonSky(void)
+{
+	return skyShown == SKY_NIGHT || skyNext == SKY_NIGHT;
+}
+
 // The sun and the moon fade together with their sky. ONE is fully visible
 int GetSunVisibility(void)
 {
+	int sky = IsMoonSky() ? SKY_NIGHT : SKY_DAY;
 	int fade = GetSkyFade();
 	int visible = 0;
 
-	if (gTimeOfDay == TIME_NIGHT)
-	{
-		// the night sky is used for any weather, but there is no moon in the rain
-		return ONE - GetOvercast();
-	}
-
-	if (skyShown == SKY_DAY)
+	if (skyShown == sky)
 		visible += ONE - fade;
 
-	if (skyNext == SKY_DAY && fade)
+	if (skyNext == sky)
 		visible += fade;
+
+	// the night sky is used for any weather, but there is no moon in the rain
+	if (sky == SKY_NIGHT)
+		visible = visible * (ONE - GetOvercast()) / ONE;
 
 	return visible;
 }
@@ -447,7 +633,7 @@ uint GetNextSkyTexture(int page)
 void GetSkyColour(CVECTOR* colour, int next)
 {
 	int sky = next ? skyNext : skyShown;
-	int level = DawnCount >> 5;
+	int level = GetSkyLevel();
 	int red = 128;
 	int blue = 128;
 
@@ -463,6 +649,11 @@ void GetSkyColour(CVECTOR* colour, int next)
 			red = 143 - level;
 			blue = 128 - level;
 		}
+		else if (gTimeOfDay == TIME_NIGHT)
+		{
+			// the last light of dusk
+			red = blue = 26;
+		}
 	}
 
 	colour->r = MIN(MAX(red, 26), 128);
@@ -474,7 +665,7 @@ void SaveDayNightSettings(int* data)
 {
 	data[0] = gDayNightActive ? DAYNIGHT_REPLAY_MAGIC | (settings.dynamicWeather ? 1 : 0) : 0;
 	data[1] = (int)settings.seed;
-	data[2] = settings.startTime | settings.startWeather << 8;
+	data[2] = settings.startTime | settings.startWeather << 8 | settings.dayMinutes << 16;
 }
 
 void LoadDayNightSettings(int* data)
@@ -488,6 +679,10 @@ void LoadDayNightSettings(int* data)
 	settings.seed = (u_int)data[1];
 	settings.startTime = data[2] & 3;
 	settings.startWeather = (data[2] >> 8 & 255) % 3;
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	settings.dayMinutes = MIN(data[2] >> 16 & 0xffff, MAX_CYCLE_MINUTES);
+#endif
 }
 
 #endif // FEAT_CHANGING_SKY

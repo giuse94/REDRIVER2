@@ -6,6 +6,9 @@
 #include "cars.h"
 #include "objanim.h"
 #include "ASM/compres.h"
+#ifdef FEAT_DAY_NIGHT_CYCLE
+#include "nighttextures.h"
+#endif
 
 SXYPAIR tpagepos[20] =
 {
@@ -193,8 +196,17 @@ void LoadTPageFromTIMs(int tpage2send)
 		char* textureName;
 		char* citytypeStr;
 		int j;
+		CITYTYPE cityType;
 
-		switch (GetCityType())
+		cityType = GetCityType();
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+		// only textures of the city change, not the city itself
+		if (IsCityReplaced())
+			cityType = cityType == CITYTYPE_NIGHT ? CITYTYPE_DAY : CITYTYPE_NIGHT;
+#endif
+
+		switch (cityType)
 		{
 			case CITYTYPE_NIGHT:
 				citytypeStr = "N";

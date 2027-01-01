@@ -654,6 +654,9 @@ int main(int argc, char** argv)
 #ifdef FEAT_DYNAMIC_WEATHER
 		ini_sget(config, "game", "dynamicWeather", "%d", &gDynamicWeather);
 #endif
+#ifdef FEAT_DAY_NIGHT_CYCLE
+		ini_sget(config, "game", "dayNightCycle", "%d", &gDayNightCycle);
+#endif
 		
 	
 		gCameraDefaultScrZ = MAX(MIN(newScrZ, 384), 128);

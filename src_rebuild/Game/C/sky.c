@@ -506,11 +506,14 @@ void DrawLensFlare(void)
 
 	source = sun_source;
 
+	int night = gTimeOfDay == TIME_NIGHT;
+
 #ifdef FEAT_CHANGING_SKY
 	int visibility = ONE;
 
 	if (gDayNightActive)
 	{
+		night = IsMoonSky();
 		visibility = GetSunVisibility();
 
 		if (visibility == 0)
@@ -521,7 +524,7 @@ void DrawLensFlare(void)
 	if (gWeather - 1U <= 1 || (M_BIT(gTimeOfDay) & (M_BIT(TIME_DAWN) | M_BIT(TIME_DUSK))))
 		return;
 	
-	if (gTimeOfDay == TIME_NIGHT)
+	if (night)
 		col.r = 128;
 	else
 		col.r = 254;
@@ -536,7 +539,7 @@ void DrawLensFlare(void)
 	col.b = col.r;
 
 	// get the sun brightness from framebuffer copy
-	if (gTimeOfDay != TIME_NIGHT && last_attempt_failed == 0)
+	if (!night && last_attempt_failed == 0)
 	{
 		pwBuffer = buffer;
 		StoreImage(&source, (u_long*)buffer);
@@ -565,7 +568,7 @@ void DrawLensFlare(void)
 	gte_SetRotMatrix(&inv_camera_matrix);
 	gte_SetTransVector(&dummy);
 
-	if (gTimeOfDay == TIME_NIGHT)
+	if (night)
 	{
 		gte_ldv0(&moon_position[GameLevel]);
 	}
@@ -587,7 +590,7 @@ void DrawLensFlare(void)
 	
 	distance_to_sun = SquareRoot0(xgap * xgap + ygap * ygap);
 
-	if (gTimeOfDay == TIME_NIGHT)
+	if (night)
 	{
 		if (distance_to_sun < 500)
 		{

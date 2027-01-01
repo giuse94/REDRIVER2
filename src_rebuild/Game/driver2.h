@@ -54,11 +54,12 @@
 #define FEAT_FAST_FULLSCREEN_MAP
 #define FEAT_MODERN_MINIMAP
 #define FEAT_DYNAMIC_WEATHER
+#define FEAT_DAY_NIGHT_CYCLE
 #endif
 #endif
 
 // the sky and the light of the city change while playing
-#if defined(FEAT_DYNAMIC_WEATHER)
+#if defined(FEAT_DYNAMIC_WEATHER) || defined(FEAT_DAY_NIGHT_CYCLE)
 #define FEAT_CHANGING_SKY
 #endif
 

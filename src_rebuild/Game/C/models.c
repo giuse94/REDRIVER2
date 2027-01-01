@@ -54,14 +54,13 @@ int CleanSpooledModelSlots()
 	return num_freed;
 }
 
-// [A]
-void ProcessModel(int modelIdx)
+// [A] is it a sprite which has its own light at night
+static int IsLitSprite(int modelIdx)
 {
 	MODEL* model;
 	int lit;
 
 	model = modelpointers[modelIdx];
-	model->tri_verts = 0; // [A] this is used as additional flags for animated models and triangle processing
 	lit = 0;
 
 	if (gTimeOfDay == TIME_NIGHT)
@@ -93,9 +92,36 @@ void ProcessModel(int modelIdx)
 		}
 	}
 
-	if(lit)
+	return lit;
+}
+
+// [A]
+void ProcessModel(int modelIdx)
+{
+	MODEL* model;
+
+	model = modelpointers[modelIdx];
+	model->tri_verts = 0; // [A] this is used as additional flags for animated models and triangle processing
+
+	if (IsLitSprite(modelIdx))
 		litSprites[modelIdx >> 5] |= 1 << (modelIdx & 31);
 }
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+// [A] call it when the time of day changes
+void UpdateLitSprites(void)
+{
+	int i;
+
+	ClearMem((char*)litSprites, sizeof(litSprites));
+
+	for (i = 0; i < MAX_MODEL_SLOTS; i++)
+	{
+		if (modelpointers[i] != &dummyModel && IsLitSprite(i))
+			litSprites[i >> 5] |= 1 << (i & 31);
+	}
+}
+#endif
 
 // [D] [T]
 void ProcessMDSLump(char *lump_file, int lump_size)

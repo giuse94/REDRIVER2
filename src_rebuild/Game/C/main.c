@@ -1403,7 +1403,10 @@ void StepGame(void)
 
 #ifdef FEAT_CHANGING_SKY
 	if (gDayNightActive)
+	{
 		NightAmbient = GetDayNightAmbient();
+		gLightsOn = AreLightsOn(gLightsOn);
+	}
 
 	if (gWeather == WEATHER_RAIN && IsLightningAllowed())
 #else
