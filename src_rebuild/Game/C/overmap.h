@@ -14,6 +14,12 @@ extern int map_z_shift;
 extern int gMinimapNorthAtEdge;		// show the north as a letter at the edge of the minimap, without the arrow
 #endif
 
+#ifdef FEAT_MODERN_MINIMAP
+extern int gModernMinimap;			// inclined minimap, which shows more of the city when the car goes faster
+
+extern void TiltMinimapPoint(float *x, float *y);
+#endif
+
 extern void InitOverheadMap(); // 0x000197BC
 extern void ProcessOverlayLump(char *lump_ptr, int lump_size); // 0x00016AE8
 

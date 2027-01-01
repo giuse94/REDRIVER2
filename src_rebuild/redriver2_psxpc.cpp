@@ -32,7 +32,7 @@
 #ifdef FEAT_NAVIGATOR
 #include "C/navigator.h"
 #endif
-#if defined(FEAT_FAST_FULLSCREEN_MAP) || defined(FEAT_MINIMAP_NORTH_AT_EDGE)
+#if defined(FEAT_FAST_FULLSCREEN_MAP) || defined(FEAT_MINIMAP_NORTH_AT_EDGE) || defined(FEAT_MODERN_MINIMAP)
 #include "C/overmap.h"
 #endif
 #ifdef FEAT_TIMER_TENTHS
@@ -635,6 +635,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_MINIMAP_NORTH_AT_EDGE
 		ini_sget(config, "game", "minimapNorthAtEdge", "%d", &gMinimapNorthAtEdge);
+#endif
+#ifdef FEAT_MODERN_MINIMAP
+		ini_sget(config, "game", "modernMinimap", "%d", &gModernMinimap);
 #endif
 #ifdef FEAT_FUEL
 		ini_sget(config, "game", "fuelConsumption", "%d", &gFuelConsumption);

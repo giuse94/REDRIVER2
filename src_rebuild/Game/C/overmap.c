@@ -18,6 +18,9 @@
 #ifdef FEAT_NAVIGATOR
 #include "navigator.h"
 #endif
+#ifdef FEAT_MODERN_MINIMAP
+#include "PsyX/PsyX_render.h"
+#endif
 #include "ASM/rnc_2.h"
 
 struct MAPTEX
@@ -98,6 +101,49 @@ int gFullscreenMapDrawn = 0;
 
 #ifdef FEAT_MINIMAP_NORTH_AT_EDGE
 int gMinimapNorthAtEdge = 0;
+#endif
+
+#ifdef FEAT_MODERN_MINIMAP
+// how much more of the city is visible at full speed
+#define MINIMAP_MAX_RANGE		1.6f
+
+// car speeds where zooming out starts and ends. A usual car goes at about 200 at full throttle
+#define MINIMAP_ZOOM_MIN_SPEED	40
+#define MINIMAP_ZOOM_MAX_SPEED	200
+
+// the zoom follows the speed with this delay, in frames (30 per second)
+#define MINIMAP_ZOOM_FRAMES		24
+
+// The minimap is inclined by 45 degrees (this is the sine and the cosine) and seen from this distance, in pixels
+#define MINIMAP_TILT			0.707f
+#define MINIMAP_VIEW_DISTANCE	110.0f
+
+// Places behind the car don't get closer than this. They are out of the minimap already,
+// it's for the lines and the target arrow which go there
+#define MINIMAP_MIN_DEPTH		80.0f
+
+// how much the car is below the center, to see more ahead
+#define MINIMAP_CAR_OFFSET		15
+
+// farthest visible place from the car at the usual zoom, in pixels of the map
+#define MINIMAP_RADIUS			121
+
+// empty tiles around the city
+#define MINIMAP_BORDER_TILES	3
+#define MINIMAP_BORDER			(MINIMAP_BORDER_TILES * 32)
+
+// texture coordinates are bytes, so one unit is 4 pixels of the map
+#define MINIMAP_UV_SIZE			4
+
+// Size of the drawn squares, in the units above. They are small because there is no perspective inside of them
+#define MINIMAP_SQUARE_SIZE		4
+
+int gModernMinimap = 0;
+
+// All of the city map. VRAM has room just for the 16 tiles of the usual minimap
+static TextureID minimapTexture = 0;
+static float minimapRange = 1.0f;
+static int minimapLastFrame = -1;
 #endif
 
 int gMapXOffset = 249;
@@ -418,20 +464,21 @@ void ProcessOverlayLump(char *lump_ptr, int lump_size)
 	// load CLUT
 	LoadImage(&mapclutpos, (u_long*)(MapBitMaps + 512));
 	DrawSync(0);
+
+#ifdef FEAT_MODERN_MINIMAP
+	// it was for the previous city
+	if (minimapTexture)
+	{
+		GR_DestroyTexture(minimapTexture);
+		minimapTexture = 0;
+	}
+#endif
 }
 
-
-// [D] [T]
-void LoadMapTile(int tpage, int x, int y)
+// [A] unpacks the tile to MapBuffer. Was a part of LoadMapTile
+static void UnpackMapTile(int x, int y)
 {
 	int idx, temp, count;
-	RECT16 MapSegment;
-
-	MapSegment.w = 8;
-	MapSegment.h = 32;
-	
-	MapSegment.x = MapRect.x + (MapSegmentPos[tpage].x >> 2);
-	MapSegment.y = MapRect.y + MapSegmentPos[tpage].y;
 
 	idx = x + y * tilehnum;
 	temp = x * 32;
@@ -446,6 +493,20 @@ void LoadMapTile(int tpage, int x, int y)
 		for (count = 0; count < 512; count++)
 			MapBuffer[count] = overlaidmaps[GameLevel].dummy;
 	}
+}
+
+// [D] [T]
+void LoadMapTile(int tpage, int x, int y)
+{
+	RECT16 MapSegment;
+
+	MapSegment.w = 8;
+	MapSegment.h = 32;
+	
+	MapSegment.x = MapRect.x + (MapSegmentPos[tpage].x >> 2);
+	MapSegment.y = MapRect.y + MapSegmentPos[tpage].y;
+
+	UnpackMapTile(x, y);
 
 #ifdef PSX
 	DrawSync(0);
@@ -455,6 +516,213 @@ void LoadMapTile(int tpage, int x, int y)
 	LoadImage(&MapSegment, (u_long*)MapBuffer);
 #endif
 }
+
+// [A] world units in a pixel of the minimap
+static int GetMinimapScale(void)
+{
+#ifdef FEAT_MODERN_MINIMAP
+	if (minimapTexture)
+		return overlaidmaps[GameLevel].scale * minimapRange;
+#endif
+
+	return overlaidmaps[GameLevel].scale;
+}
+
+#ifdef FEAT_MODERN_MINIMAP
+// [A] makes the texture with all of the city map, call it after tilehnum is set
+static void InitMinimapTexture(void)
+{
+	u_int colours[16];
+	u_int *pixels, *row;
+	ushort *clut;
+	int tilesX, tilesY;
+	int x, y, i, j;
+	u_char index;
+
+	if (!gModernMinimap || NumPlayers > 1 || minimapTexture)
+		return;
+
+	tilesX = tilehnum + MINIMAP_BORDER_TILES * 2;
+	tilesY = overlaidmaps[GameLevel].height / 32 + MINIMAP_BORDER_TILES * 2;
+
+	pixels = (u_int*)malloc(tilesX * tilesY * 32 * 32 * sizeof(u_int));
+
+	if (!pixels)
+		return;
+
+	// Same colours and transparency as Psy-X gives for VRAM textures
+	clut = (ushort*)(MapBitMaps + 512);
+
+	for (i = 0; i < 16; i++)
+	{
+		colours[i] = (clut[i] & 31) << 3 | (clut[i] >> 5 & 31) << 11 | (clut[i] >> 10 & 31) << 19;
+
+		if (clut[i] & 0x8000)
+			colours[i] |= 127u << 24;
+		else if (clut[i] != 0)
+			colours[i] |= 255u << 24;
+	}
+
+	for (y = 0; y < tilesY; y++)
+	{
+		for (x = 0; x < tilesX; x++)
+		{
+			// places around the city are filled with the dummy colour
+			UnpackMapTile(x - MINIMAP_BORDER_TILES, y - MINIMAP_BORDER_TILES);
+
+			for (i = 0; i < 32; i++)
+			{
+				row = pixels + (y * 32 + i) * tilesX * 32 + x * 32;
+
+				for (j = 0; j < 32; j++)
+				{
+					index = (u_char)MapBuffer[i * 16 + j / 2];
+					row[j] = colours[(j & 1) ? index >> 4 : index & 15];
+				}
+			}
+		}
+	}
+
+	minimapTexture = GR_CreateRGBATexture(tilesX * 32, tilesY * 32, (u_char*)pixels);
+
+	free(pixels);
+}
+
+// [A] changes the zoom smoothly, depending on speed of the car. It's the usual one on foot
+static void UpdateMinimapZoom(void)
+{
+	float target;
+	int speed, frames;
+
+	speed = 0;
+
+	if (MainPlayer.playerCarId >= 0)
+		speed = car_data[MainPlayer.playerCarId].hd.speed;
+
+	speed = MAX(MINIMAP_ZOOM_MIN_SPEED, MIN(MINIMAP_ZOOM_MAX_SPEED, speed));
+
+	target = 1.0f + (MINIMAP_MAX_RANGE - 1.0f) * (speed - MINIMAP_ZOOM_MIN_SPEED) /
+		(MINIMAP_ZOOM_MAX_SPEED - MINIMAP_ZOOM_MIN_SPEED);
+
+	// it's 0 when the game is paused
+	frames = CameraCnt - minimapLastFrame;
+
+	// don't animate it if the game was restarted or the minimap was hidden
+	if (minimapLastFrame == -1 || frames < 0 || frames > MINIMAP_ZOOM_FRAMES)
+		minimapRange = target;
+	else
+		minimapRange += (target - minimapRange) * frames / MINIMAP_ZOOM_FRAMES;
+
+	minimapLastFrame = CameraCnt;
+}
+
+// [A] moves a point of the flat minimap to its place on the inclined one, in screen coordinates
+void TiltMinimapPoint(float *x, float *y)
+{
+	float centerX, centerY, dx, dy, depth;
+
+	// the usual minimap is flat
+	if (!minimapTexture)
+		return;
+
+	centerX = gMapXOffset + MAP_SIZE_W / 2;
+	centerY = gMapYOffset + MAP_SIZE_H / 2;
+
+	dx = *x - centerX;
+	dy = *y - centerY;
+
+	depth = MAX(MINIMAP_MIN_DEPTH, MINIMAP_VIEW_DISTANCE - dy * MINIMAP_TILT);
+
+	*x = centerX + dx * MINIMAP_VIEW_DISTANCE / depth;
+	*y = centerY + MINIMAP_CAR_OFFSET + dy * MINIMAP_TILT * MINIMAP_VIEW_DISTANCE / depth;
+}
+
+// [A] draws the visible part of the city map
+static void DrawMinimapTexture(void)
+{
+	DR_PSYX_TEX *tex;
+	POLY_FT4 *poly;
+	float playerX, playerY, radius;
+	float cs, sn, dx, dy;
+	float px[4], py[4];
+	int u[2], v[2];
+	int u0, v0, u1, v1;
+	int sizeU, sizeV, scale, i;
+
+	scale = overlaidmaps[GameLevel].scale;
+
+	sizeU = (overlaidmaps[GameLevel].width + MINIMAP_BORDER * 2) / MINIMAP_UV_SIZE;
+	sizeV = (overlaidmaps[GameLevel].height + MINIMAP_BORDER * 2) / MINIMAP_UV_SIZE;
+
+	// Player in the texture, same position as in WorldToFullscreenMap.
+	// Psy-X adds a half to texture coordinates, so it's moved back by half of the unit
+	playerX = overlaidmaps[GameLevel].x_offset + 49 + (float)MainPlayer.pos[0] / scale + MINIMAP_BORDER - MINIMAP_UV_SIZE / 2;
+	playerY = overlaidmaps[GameLevel].y_offset + 49 - (float)MainPlayer.pos[2] / scale + MINIMAP_BORDER - MINIMAP_UV_SIZE / 2;
+
+	radius = MINIMAP_RADIUS * minimapRange;
+
+	u[0] = MAX(0, (int)((playerX - radius) / MINIMAP_UV_SIZE) - 1);
+	v[0] = MAX(0, (int)((playerY - radius) / MINIMAP_UV_SIZE) - 1);
+	u[1] = MIN(sizeU - 1, (int)((playerX + radius) / MINIMAP_UV_SIZE) + 1);
+	v[1] = MIN(sizeV - 1, (int)((playerY + radius) / MINIMAP_UV_SIZE) + 1);
+
+	cs = RCOS(MainPlayer.dir) / 4096.0f;
+	sn = RSIN(MainPlayer.dir) / 4096.0f;
+
+	// primitives added last are drawn first, so start from going back to VRAM textures
+	tex = (DR_PSYX_TEX *)current->primptr;
+	SetPsyXTexture(tex, 0, 0, 0);
+	addPrim(current->ot + 1, tex);
+	current->primptr += sizeof(DR_PSYX_TEX);
+
+	for (v0 = v[0]; v0 < v[1]; v0 += MINIMAP_SQUARE_SIZE)
+	{
+		for (u0 = u[0]; u0 < u[1]; u0 += MINIMAP_SQUARE_SIZE)
+		{
+			u1 = MIN(u0 + MINIMAP_SQUARE_SIZE, u[1]);
+			v1 = MIN(v0 + MINIMAP_SQUARE_SIZE, v[1]);
+
+			for (i = 0; i < 4; i++)
+			{
+				dx = (((i & 1) ? u1 : u0) * MINIMAP_UV_SIZE - playerX) / minimapRange;
+				dy = (((i >> 1) ? v1 : v0) * MINIMAP_UV_SIZE - playerY) / minimapRange;
+
+				px[i] = gMapXOffset + MAP_SIZE_W / 2 + cs * dx + sn * dy;
+				py[i] = gMapYOffset + MAP_SIZE_H / 2 + cs * dy - sn * dx;
+				TiltMinimapPoint(&px[i], &py[i]);
+			}
+
+			// out of the minimap
+			if (MAX(MAX(px[0], px[1]), MAX(px[2], px[3])) < gMapXOffset ||
+				MIN(MIN(px[0], px[1]), MIN(px[2], px[3])) > gMapXOffset + MAP_SIZE_W ||
+				MAX(MAX(py[0], py[1]), MAX(py[2], py[3])) < gMapYOffset ||
+				MIN(MIN(py[0], py[1]), MIN(py[2], py[3])) > gMapYOffset + MAP_SIZE_H)
+				continue;
+
+			poly = (POLY_FT4 *)current->primptr;
+
+			setPolyFT4(poly);
+			setSemiTrans(poly, 1);
+
+			poly->r0 = poly->g0 = poly->b0 = gTimeOfDay == TIME_NIGHT ? 50 : 100;
+
+			poly->clut = MapClut;
+			poly->tpage = MapTPage;
+
+			setXY4(poly, px[0], py[0], px[1], py[1], px[2], py[2], px[3], py[3]);
+			setUV4(poly, u0, v0, u1, v0, u0, v1, u1, v1);
+
+			addPrim(current->ot + 1, poly);
+			current->primptr += sizeof(POLY_FT4);
+		}
+	}
+
+	tex = (DR_PSYX_TEX *)current->primptr;
+	SetPsyXTexture(tex, minimapTexture, sizeU, sizeV);
+	addPrim(current->ot + 1, tex);
+	current->primptr += sizeof(DR_PSYX_TEX);
+}
+#endif
 
 // [D] [T]
 void SetMapPos(void)
@@ -643,8 +911,8 @@ void DrawCompass(void)
 	OTTYPE *potz;
 	VECTOR position[5];
 
-	position[1].vx = north[GameLevel].x * overlaidmaps[GameLevel].scale;
-	position[1].vz = north[GameLevel].y * overlaidmaps[GameLevel].scale;
+	position[1].vx = north[GameLevel].x * GetMinimapScale();
+	position[1].vz = north[GameLevel].y * GetMinimapScale();
 	position[0].vx = position[1].vx * 20 + 8 >> 4;
 	position[2].vx = position[1].vx + 2 >> 2;
 	position[0].vz = position[1].vz * 20 + 8 >> 4;
@@ -1014,6 +1282,10 @@ void InitOverheadMap(void)
 
 	old_x_mod = x_map & 0x1f;
 	old_y_mod = y_map & 0x1f;
+
+#ifdef FEAT_MODERN_MINIMAP
+	InitMinimapTexture();
+#endif
 }
 
 
@@ -1210,6 +1482,11 @@ void DrawOverheadMap(void)
 
 	SetMapPos();	
 
+#ifdef FEAT_MODERN_MINIMAP
+	if (minimapTexture)
+		UpdateMinimapZoom();
+#endif
+
 #ifdef FEAT_MINIMAP_NORTH_AT_EDGE
 	if (gMinimapNorthAtEdge)
 		DrawNorthAtEdge();
@@ -1283,7 +1560,7 @@ void DrawOverheadMap(void)
 	DrawOverheadTargets();
 
 #ifdef FEAT_NAVIGATOR
-	DrawNavigatorRoute(overlaidmaps[GameLevel].scale);
+	DrawNavigatorRoute(GetMinimapScale());
 #endif
 
 	// draw cop sight
@@ -1424,6 +1701,16 @@ void DrawOverheadMap(void)
 			RotTrans(&MapMesh[i][j], &MapMeshO[i][j], &flag);
 		}
 	}
+
+#ifdef FEAT_MODERN_MINIMAP
+	if (minimapTexture)
+	{
+		DrawMinimapTexture();
+
+		// tiles are only for the usual zoom, skip them
+		MeshHeight = 0;
+	}
+#endif
 
 	// draw map mesh booooi
 	for (i = 0; i < MeshHeight; i++)
@@ -2024,7 +2311,7 @@ void WorldToOverheadMapPositions(VECTOR *pGlobalPosition, VECTOR *pOverheadMapPo
 	gte_SetRotMatrix(&tempMatrix);
 	gte_SetTransMatrix(&tempMatrix);
 
-	scale = overlaidmaps[GameLevel].scale;
+	scale = GetMinimapScale();
 	playerPos.x = MainPlayer.pos[0];
 	playerPos.z = MainPlayer.pos[2];
 
@@ -2044,6 +2331,18 @@ void WorldToOverheadMapPositions(VECTOR *pGlobalPosition, VECTOR *pOverheadMapPo
 		}
 
 		RotTrans(&tempVector, pOverheadMapPosition, &flag);
+
+#ifdef FEAT_MODERN_MINIMAP
+		if (outputRelative == 0)
+		{
+			float tiltX = pOverheadMapPosition->vx;
+			float tiltY = pOverheadMapPosition->vz;
+
+			TiltMinimapPoint(&tiltX, &tiltY);
+			pOverheadMapPosition->vx = (int)(tiltX + 0.5f);
+			pOverheadMapPosition->vz = (int)(tiltY + 0.5f);
+		}
+#endif
 
 		// might be faster on OG hardware... but not sure.
 		// pOverheadMapPosition->vx = tempMatrix.t[0] + (cs * tempVector.vx + sn * tempVector.vz >> 12);

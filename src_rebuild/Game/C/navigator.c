@@ -1507,6 +1507,11 @@ static void NavWorldToMap(NAV_VIEW* view, float worldX, float worldZ, float* x, 
 
 	*x = view->x + view->cs * dx + view->sn * dz;
 	*y = view->y + view->cs * dz - view->sn * dx;
+
+#ifdef FEAT_MODERN_MINIMAP
+	if (!view->fullscreen)
+		TiltMinimapPoint(x, y);
+#endif
 }
 
 // draws the route from the given place to the target and returns its length

@@ -51,6 +51,7 @@
 #ifndef PSX
 #define FEAT_NAVIGATOR
 #define FEAT_FAST_FULLSCREEN_MAP
+#define FEAT_MODERN_MINIMAP
 #endif
 #endif
 
