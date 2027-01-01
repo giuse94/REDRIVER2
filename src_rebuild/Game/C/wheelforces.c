@@ -13,11 +13,12 @@
 #include "glaunch.h"
 #include "system.h"
 #include "cutscene.h"
-#ifdef FEAT_AUTO_BRAKE_OPTION
+#if defined(FEAT_AUTO_BRAKE_OPTION) || defined(FEAT_REALISTIC_PHYSICS)
 #include "cutrecorder.h"
 #endif
 
 #define GRAVITY_FORCE		(-7456)			// D1 has -10922
+#define BRAKE_LOCK_SPEED	41943			// the brake pedal can lock the wheels above this wheel speed
 
 struct CAR_LOCALS
 {
@@ -25,6 +26,10 @@ struct CAR_LOCALS
 	LONGVECTOR4 avel;
 	int extraangulardamping;
 	int aggressive;
+#ifdef FEAT_REALISTIC_PHYSICS
+	int realistic;
+	int brakeUse;		// part of the grip used by the brakes, the wheels lock over ONE
+#endif
 };
 
 HANDLING_TYPE handlingType[7] =
@@ -55,6 +60,129 @@ void InitAutoBrake(void)
 }
 #endif
 
+#ifdef FEAT_REALISTIC_PHYSICS
+// full grip of a tyre, it's the limit of the original code
+#define TYRE_MAX_GRIP			12500
+
+// grip lost by a tyre which is completely sliding
+#define TYRE_SLIDE_LOSS			(ONE / 4)
+
+// Force of the brakes at the limit of the tyres, for each wheel. 65% is on the front
+#define BRAKE_FRONT_FORCE		4100
+#define BRAKE_REAR_FORCE		2200
+
+// Pressure builds up quickly until BRAKE_FAST_PRESSURE, then slowly, so there is time to release the pedal before the wheels lock
+#define BRAKE_FAST_PRESSURE		(ONE * 3 / 4)
+#define BRAKE_MAX_PRESSURE		(ONE * 5 / 4)
+#define BRAKE_FAST_STEP			(ONE / 8)
+#define BRAKE_SLOW_STEP			(ONE / 48)
+#define BRAKE_RELEASE_STEP		(ONE / 6)
+
+int gRealisticPhysics = 0;
+int gRealisticPhysicsActive = 0;
+
+// called at the start of every game, restart and replay
+void InitRealisticPhysics(void)
+{
+	// same rules as auto-brake
+	if (_CutRec_IsOn())
+		gRealisticPhysicsActive = 0;
+	else if (NoPlayerControl == 0)
+		gRealisticPhysicsActive = gRealisticPhysics;
+}
+
+static int IsRealisticCar(CAR_DATA* cp)
+{
+	// AI and cutscene cars need the original handling
+	return gRealisticPhysicsActive && cp->controlType == CONTROL_TYPE_PLAYER;
+}
+
+void UpdateBrakePressure(CAR_DATA* cp, u_int pad)
+{
+	int pressure;
+
+	pressure = cp->brakePressure;
+
+	// at low speed the pedal works as in the original game, it's also the reverse gear
+	if (!IsRealisticCar(cp) || cp->hd.wheel_speed <= BRAKE_LOCK_SPEED)
+		pressure = 0;
+	else if (pad & CAR_PAD_BRAKE)
+		pressure = MIN(pressure + (pressure < BRAKE_FAST_PRESSURE ? BRAKE_FAST_STEP : BRAKE_SLOW_STEP), BRAKE_MAX_PRESSURE);
+	else if (pad & CAR_PAD_ACCEL)
+		pressure = 0;
+	else
+		pressure = MAX(pressure - BRAKE_RELEASE_STEP, 0);
+
+	cp->brakePressure = pressure;
+}
+
+// Scales the thrust by gear and engine revs. It's the original one at top speed
+int GetGearThrust(CAR_DATA* cp, int thrust)
+{
+	static const int gearScale[4] = { ONE * 120 / 100, ONE * 110 / 100, ONE * 103 / 100, ONE };
+
+	static const int torque[5][2] = {
+		{ 0, ONE * 80 / 100 },
+		{ 10000, ONE },
+		{ 16000, ONE * 106 / 100 },
+		{ 19680, ONE },			// top speed in the last gear
+		{ 23500, ONE * 86 / 100 },
+	};
+
+	int revs, scale, i;
+
+	if (!IsRealisticCar(cp))
+		return thrust;
+
+	revs = MIN(MAX(cp->hd.revs, 0), torque[4][0]);
+
+	i = 1;
+	while (revs > torque[i][0])
+		i++;
+
+	scale = torque[i - 1][1] + (torque[i][1] - torque[i - 1][1]) * (revs - torque[i - 1][0]) / (torque[i][0] - torque[i - 1][0]);
+
+	return FIXEDH(FIXEDH(thrust * scale) * gearScale[MIN(MAX(cp->hd.gear, 0), 3)]);
+}
+
+static int GetSurfaceGrip(int onGrass)
+{
+	return ((onGrass ? 2048 : 4096) * (32400 - wetness) >> 15) + 500;
+}
+
+static void InitRealisticForces(CAR_DATA* cp, CAR_LOCALS* cl)
+{
+	int i, grip;
+
+	cl->realistic = IsRealisticCar(cp);
+	cl->brakeUse = 0;
+
+	if (!cl->realistic || cp->brakePressure == 0 || cp->hd.wheel_speed <= BRAKE_LOCK_SPEED)
+		return;
+
+	grip = 0;
+	for (i = 0; i < 4; i++)
+		grip += GetSurfaceGrip(cp->hd.wheel[i].onGrass);
+
+	// wheels lock earlier on wet roads and grass
+	cl->brakeUse = cp->brakePressure * ((4050 + 500) * 4) / grip;
+}
+
+// Real tyres have the most grip just before they start to slide
+static int GetSlidingGrip(int grip, int slidevel, int speedScale)
+{
+	int peak, excess;
+
+	peak = TYRE_MAX_GRIP * ONE / MAX(speedScale, 256);
+	excess = MIN(ABS(slidevel) - peak, peak * 2);
+
+	if (excess <= 0)
+		return grip;
+
+	return FIXEDH(grip * (ONE - excess / 2 * TYRE_SLIDE_LOSS / peak));
+}
+#endif
+
 // [D] [T]
 void StepCars(void)
 {
@@ -77,9 +205,11 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 {
 	int autoBrake;
 	int q;
+	int canLock;
 	_HANDLING_TYPE* hp;
 
 	hp = &handlingType[cp->hndType];
+	canLock = 1;
 
 	if (cp->thrust < 0)
 		*frontFS = 1453;
@@ -87,6 +217,17 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 		*frontFS = 937;
 	else
 		*frontFS = 820;
+
+#ifdef FEAT_REALISTIC_PHYSICS
+	// brakes still work with the wheels rolling
+	if (cl->realistic && cl->brakeUse <= ONE && cp->hd.wheel_speed > BRAKE_LOCK_SPEED)
+	{
+		canLock = 0;
+
+		if (cp->thrust < 0)
+			*frontFS = 1050;
+	}
+#endif
 
 	autoBrake = cp->hd.autoBrake;
 
@@ -111,7 +252,7 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 		D_CHECK_ERROR(hp->autoBrakeOn == 2, "invalid autoBrakeOn");
 	}
 
-	if ((cp->thrust < 0 && cp->hd.wheel_speed > 41943 && cp->hndType == 0) ||
+	if ((cp->thrust < 0 && cp->hd.wheel_speed > BRAKE_LOCK_SPEED && cp->hndType == 0 && canLock) ||
 		(cp->controlType == CONTROL_TYPE_CIV_AI && cp->ai.c.thrustState == CIV_AI_THRUST_STOP && cp->ai.c.ctrlState != CIV_AI_CTRL_DIED_WITH_MUSIC))
 	{
 		cp->hd.wheel[3].locked = 1;
@@ -159,7 +300,7 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 		cp->thrust = FIXEDH(cp->ap.carCos->powerRatio * 5000);
 	}
 
-	if (cp->thrust < 0 && cp->hd.wheel_speed > 41943 && cl->aggressive != 0)
+	if (cp->thrust < 0 && cp->hd.wheel_speed > BRAKE_LOCK_SPEED && cl->aggressive != 0 && canLock)
 	{
 		*frontFS = (*frontFS * 10) / 8;
 		*rearFS = (*rearFS * 10) / 8;
@@ -188,6 +329,18 @@ void GetFrictionScalesDriver1(CAR_DATA* cp, CAR_LOCALS* cl, int* frontFS, int* r
 		*frontFS = FIXEDH(*frontFS * traction);
 		*rearFS = FIXEDH(*rearFS * traction);
 	}
+
+#ifdef FEAT_REALISTIC_PHYSICS
+	// the grip used by the brakes can't be used for turning
+	if (cl->brakeUse > 0 && cp->hd.wheel[0].locked == 0)
+	{
+		int brakeUse = MIN(cl->brakeUse, ONE);
+		int turnGrip = ONE - FIXEDH(brakeUse * brakeUse) * 65 / 100;
+
+		*frontFS = FIXEDH(*frontFS * turnGrip);
+		*rearFS = FIXEDH(*rearFS * turnGrip);
+	}
+#endif
 }
 
 // [D] [T]
@@ -237,6 +390,10 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 	CAR_COSMETICS* car_cos;
 	int player_id;
 	int oldCutRoughness;
+	int rearThrust;
+#ifdef FEAT_REALISTIC_PHYSICS
+	int frontBrake, realSlidevel;
+#endif
 
 	oldSpeed = cp->hd.speed * 3 >> 1;
 
@@ -257,7 +414,24 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 	car_cos = &car_cosmetics[cp->ap.model];
 	oldCutRoughness = gInGameCutsceneActive && gCurrentMissionNumber == 23 && gInGameCutsceneID == 0; // [A] hack moved here
 
+#ifdef FEAT_REALISTIC_PHYSICS
+	InitRealisticForces(cp, cl);
+#endif
 	GetFrictionScalesDriver1(cp, cl, &frontFS, &rearFS);
+
+	rearThrust = cp->thrust;
+#ifdef FEAT_REALISTIC_PHYSICS
+	frontBrake = 0;
+
+	if (cl->realistic && cp->hd.wheel_speed > BRAKE_LOCK_SPEED)
+	{
+		int brakeUse = MIN(cl->brakeUse, ONE);
+
+		frontBrake = FIXEDH(BRAKE_FRONT_FORCE * brakeUse);
+		rearThrust = MAX(rearThrust, 0) - FIXEDH(BRAKE_REAR_FORCE * brakeUse);
+	}
+#endif
+
 	cp->hd.front_vel = 0;
 	cp->hd.rear_vel = 0;
 
@@ -418,6 +592,9 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 
 			slidevel = (pointVel[0] / 64) * (lfx / 64) + (pointVel[2] / 64) * (lfz / 64);
 			wheelspd = ABS((oldSpeed / 64) * (slidevel / 64));
+#ifdef FEAT_REALISTIC_PHYSICS
+			realSlidevel = slidevel;
+#endif
 
 			if (slidevel > 50000)
 			{
@@ -437,7 +614,12 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 				if (slidevel < -12500)
 					slidevel = -12500;
 			}
-			
+
+#ifdef FEAT_REALISTIC_PHYSICS
+			if (cl->realistic)
+				slidevel = GetSlidingGrip(slidevel, realSlidevel, oldSpeed);
+#endif
+
 			if ((i & 1U) != 0)
 			{
 				// rear wheels
@@ -448,8 +630,8 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 					if (handlingType[cp->hndType].autoBrakeOn != 0 && 0 < sidevel * cp->wheel_angle)
 						cp->hd.autoBrake = -1;
 
-					force.vx = -lfz * cp->thrust;
-					force.vz = lfx * cp->thrust;
+					force.vx = -lfz * rearThrust;
+					force.vz = lfx * rearThrust;
 				}
 				else
 				{
@@ -480,6 +662,13 @@ void AddWheelForcesDriver1(CAR_DATA* cp, CAR_LOCALS* cl)
 						force.vx = sdx * cp->thrust;
 						force.vz = sdz * cp->thrust;
 					}
+#ifdef FEAT_REALISTIC_PHYSICS
+					else if (frontBrake != 0)
+					{
+						force.vx = -sdx * frontBrake;
+						force.vz = -sdz * frontBrake;
+					}
+#endif
 				}
 
 				if (cp->hd.front_vel < wheelspd)

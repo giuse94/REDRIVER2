@@ -1275,6 +1275,10 @@ void ProcessCarPad(CAR_DATA* cp, u_int pad, char PadSteer, char use_analogue)
 
 	cp->thrust = 0;
 
+#ifdef FEAT_REALISTIC_PHYSICS
+	UpdateBrakePressure(cp, pad);
+#endif
+
 	//if (gTimeInWater != 0)
 	{
 		if (pad & CAR_PAD_BRAKE)
@@ -1351,6 +1355,10 @@ void ProcessCarPad(CAR_DATA* cp, u_int pad, char PadSteer, char use_analogue)
 						cp->thrust = (cp->thrust * 6700) / 7000;
 				}
 			}
+
+#ifdef FEAT_REALISTIC_PHYSICS
+			cp->thrust = GetGearThrust(cp, cp->thrust);
+#endif
 
 			if (cp->hndType == 0 && cp->hd.changingGear != 0)
 				cp->thrust = 1;

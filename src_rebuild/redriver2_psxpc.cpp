@@ -41,7 +41,7 @@
 #ifdef FEAT_FUEL
 #include "C/fuel.h"
 #endif
-#ifdef FEAT_AUTO_BRAKE_OPTION
+#if defined(FEAT_AUTO_BRAKE_OPTION) || defined(FEAT_REALISTIC_PHYSICS)
 #include "C/wheelforces.h"
 #endif
 
@@ -647,6 +647,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_AUTO_BRAKE_OPTION
 		ini_sget(config, "game", "autoBrake", "%d", &gAutoBrake);
+#endif
+#ifdef FEAT_REALISTIC_PHYSICS
+		ini_sget(config, "game", "realisticPhysics", "%d", &gRealisticPhysics);
 #endif
 		
 	

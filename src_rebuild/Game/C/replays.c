@@ -14,7 +14,7 @@
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
-#ifdef FEAT_AUTO_BRAKE_OPTION
+#if defined(FEAT_AUTO_BRAKE_OPTION) || defined(FEAT_REALISTIC_PHYSICS)
 #include "wheelforces.h"
 #endif
 
@@ -149,6 +149,9 @@ int SaveReplayToBuffer(char *buffer)
 #endif
 #ifdef FEAT_AUTO_BRAKE_OPTION
 	header->reserved2[2] = gAutoBrakeActive ? 0 : NO_AUTO_BRAKE_REPLAY_MAGIC;
+#endif
+#ifdef FEAT_REALISTIC_PHYSICS
+	header->reserved2[3] = gRealisticPhysicsActive ? REALISTIC_REPLAY_MAGIC : 0;
 #endif
 
 	// write each stream data
@@ -295,6 +298,9 @@ int LoadReplayFromBuffer(char *buffer)
 #endif
 #ifdef FEAT_AUTO_BRAKE_OPTION
 	gAutoBrakeActive = header->reserved2[2] != NO_AUTO_BRAKE_REPLAY_MAGIC;
+#endif
+#ifdef FEAT_REALISTIC_PHYSICS
+	gRealisticPhysicsActive = header->reserved2[3] == REALISTIC_REPLAY_MAGIC;
 #endif
 
 	return 1;

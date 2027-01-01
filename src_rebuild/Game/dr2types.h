@@ -544,6 +544,9 @@ typedef struct _CAR_DATA
 	int fuel;
 	int fuelCapacity;	// 0 if the player has never driven this car
 #endif
+#ifdef FEAT_REALISTIC_PHYSICS
+	int brakePressure;	// ONE is the limit of the tyres on dry asphalt
+#endif
 } CAR_DATA;
 
 typedef struct _COP_DATA
