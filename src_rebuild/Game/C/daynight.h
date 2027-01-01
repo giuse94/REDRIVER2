@@ -13,6 +13,12 @@ extern void InitDayNight(void);
 extern void LoadDayNightData(void);
 extern void StepDayNight(void);
 
+// changes while playing
+extern void GetWantedDayNight(int* dynamicWeather, int* dayMinutes);
+extern int IsDayNightDataMissing(void);
+extern void LoadMissingDayNightData(void);
+extern void ChangeDayNight(int dynamicWeather, int dayMinutes);
+
 // light of the city
 extern int GetDayNightAmbient(void);
 extern int GetSunlight(void);

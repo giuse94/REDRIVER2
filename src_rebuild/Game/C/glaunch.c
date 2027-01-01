@@ -577,6 +577,11 @@ void State_LaunchGame(void* param)
 	AutoDirect = 0;
 	NewLevel = 1;
 
+#ifdef FEAT_SURVIVAL_COP_TWEAKS
+	// it can be changed in the pause menu, but not for the current game
+	gSurvivalCopTweaksActive = gSurvivalCopTweaks;
+#endif
+
 	// switch to STATE_GAMEINIT
 	SetState(STATE_GAMEINIT);
 }

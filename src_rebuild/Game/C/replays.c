@@ -11,6 +11,9 @@
 #include "camera.h"
 #include "civ_ai.h"
 #include "cutrecorder.h"
+#if ENABLE_GAME_ENCHANCEMENTS
+#include "features.h"
+#endif
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
@@ -147,11 +150,11 @@ int SaveReplayToBuffer(char *buffer)
 	header->SavedData = MissionEndData;
 
 #ifdef FEAT_FUEL
-	header->reserved2[0] = gFuelActive ? FUEL_REPLAY_MAGIC : 0;
+	header->reserved2[0] = (GetStartSimFeatures() & SIM_FEATURE_FUEL) ? FUEL_REPLAY_MAGIC : 0;
 	header->reserved2[1] = gHaveStoredData ? MissionStartData.PlayerPos.fuel : 0;
 #endif
 #ifdef FEAT_REALISTIC_PHYSICS
-	header->reserved2[2] = gRealisticPhysicsActive ? REALISTIC_REPLAY_MAGIC : 0;
+	header->reserved2[2] = (GetStartSimFeatures() & SIM_FEATURE_PHYSICS) ? REALISTIC_REPLAY_MAGIC : 0;
 #endif
 #ifdef FEAT_CHANGING_SKY
 	SaveDayNightSettings(&header->reserved2[3]);
@@ -195,7 +198,19 @@ int SaveReplayToBuffer(char *buffer)
 	{
 		header->HaveStoredData = 0x91827364;	// -0x6e7d8c9c
 		memcpy((u_char*)pt, (u_char*)&MissionStartData, sizeof(MISSION_DATA));
+#if ENABLE_GAME_ENCHANCEMENTS
+		pt += sizeof(MISSION_DATA);
+#endif
 	}
+#if ENABLE_GAME_ENCHANCEMENTS
+	else
+	{
+		header->HaveStoredData = 0;
+	}
+
+	// it has to be the last one
+	pt += SaveSimFeatures(buffer, pt);
+#endif
 
 #ifdef PSX
 	return 0x3644;		// size?
@@ -293,6 +308,9 @@ int LoadReplayFromBuffer(char *buffer)
 	{
 		memcpy((u_char*)&MissionStartData, (u_char*)pt, sizeof(MISSION_DATA));
 		gHaveStoredData = 1;
+#if ENABLE_GAME_ENCHANCEMENTS
+		pt += sizeof(MISSION_DATA);
+#endif
 	}
 
 #ifdef FEAT_FUEL
@@ -304,6 +322,9 @@ int LoadReplayFromBuffer(char *buffer)
 #endif
 #ifdef FEAT_CHANGING_SKY
 	LoadDayNightSettings(&header->reserved2[3]);
+#endif
+#if ENABLE_GAME_ENCHANCEMENTS
+	LoadSimFeatures(buffer, pt);
 #endif
 
 	return 1;

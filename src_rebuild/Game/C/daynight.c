@@ -10,6 +10,8 @@
 #include "debris.h"
 #include "sky.h"
 #include "cars.h"
+#include "features.h"
+#include "camera.h"
 
 #ifdef FEAT_DAY_NIGHT_CYCLE
 #include "nighttextures.h"
@@ -112,7 +114,8 @@ int gDynamicWeather = 0;
 int gDayNightCycle = 0;
 int gDayNightActive = 0;
 
-static DAYNIGHT_SETTINGS settings;
+static DAYNIGHT_SETTINGS startSettings;	// at the start of the game
+static DAYNIGHT_SETTINGS settings;		// now, the first two can be changed in the pause menu
 
 static int timeStep;			// steps from the beginning of the current time of day
 
@@ -249,6 +252,98 @@ static void StepTime(void)
 }
 #endif
 
+static int CanSkyChange(void)
+{
+	return GameType == GAME_TAKEADRIVE && NumPlayers == 1;
+}
+
+// settings from config.ini or from the pause menu, 0 if they can't be used in this game
+void GetWantedDayNight(int* dynamicWeather, int* dayMinutes)
+{
+	*dynamicWeather = 0;
+	*dayMinutes = 0;
+
+	if (!CanSkyChange())
+		return;
+
+	*dynamicWeather = gDynamicWeather != 0;
+
+	if (gDayNightCycle > 0)
+		*dayMinutes = MIN(MAX(gDayNightCycle, MIN_CYCLE_MINUTES), MAX_CYCLE_MINUTES);
+}
+
+// the replay changes the sky after its start
+static int IsSkyChangedLater(void)
+{
+	int features = GetReplaySimFeatures();
+
+	return (features & SIM_FEATURE_WEATHER) || features >> SIM_FEATURE_DAY_SHIFT;
+}
+
+static int GetStageOfWeather(int weather)
+{
+	if (weather == WEATHER_RAIN)
+		return STAGE_RAIN;
+
+	if (weather == WEATHER_WET)
+		return STAGE_CLOUDS_BEFORE_RAIN;
+
+	return STAGE_CLEAR;
+}
+
+// place of the current light in the time of day
+static int GetStartTimeStep(void)
+{
+	int level, maxLevel;
+
+	if (settings.dayMinutes == 0)
+		return 0;
+
+	// day and night start from the middle, or it takes too long to see a change
+	if (gTimeOfDay == TIME_DAY || gTimeOfDay == TIME_NIGHT)
+		return GetTimeLength() / 2;
+
+	// it's 0 when the game starts
+	level = DawnCount >> 5;
+	maxLevel = gTimeOfDay == TIME_DAWN ? DAWN_SKY_LEVELS : DUSK_SKY_LEVELS;
+
+	return MIN(GetTimeLength() * MIN(level, maxLevel) / maxLevel, GetTimeLength() - 1);
+}
+
+// everything starts from the current time and weather
+static void StartDayNight(void)
+{
+	currentWeather = gWeather;
+	timeStep = GetStartTimeStep();
+
+	SetWeatherStage(GetStageOfWeather(gWeather));
+
+	overcastSteps = gWeather != WEATHER_NONE ? SKY_FADE_STEPS : 0;
+	rainSteps = gWeather == WEATHER_RAIN ? RAIN_FADE_STEPS : 0;
+
+	// rain is never delayed
+	gEffectsTimer = 41;
+	gRainCount = 0;
+
+	// it's already in VRAM, or it's going to be loaded
+	skyShown = skyNext = GetWantedSky();
+	skyFadeSteps = 0;
+}
+
+// Puts back the sky and the textures for the current time and weather
+static void ResetSky(void)
+{
+	weatherStage = GetStageOfWeather(gWeather);
+
+	if (skyData)
+		ShowSky(GetWantedSky());
+
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	if (AreCityTexturesLoaded())
+		UpdateNight();
+#endif
+}
+
 // call it after the mission is loaded, before the city. Every game, restart and replay goes here
 void InitDayNight(void)
 {
@@ -261,57 +356,89 @@ void InitDayNight(void)
 	// a replay changes the sky in the same way as the recorded game
 	if (NoPlayerControl == 0)
 	{
-		settings.dynamicWeather = gDynamicWeather != 0;
-		settings.dayMinutes = gDayNightCycle > 0 ? MIN(MAX(gDayNightCycle, MIN_CYCLE_MINUTES), MAX_CYCLE_MINUTES) : 0;
-		settings.startTime = gTimeOfDay;
-		settings.startWeather = gWeather;
-		settings.seed = (u_int)time(NULL);
+		GetWantedDayNight(&startSettings.dynamicWeather, &startSettings.dayMinutes);
+		startSettings.startTime = gTimeOfDay;
+		startSettings.startWeather = gWeather;
+		startSettings.seed = (u_int)time(NULL);
 	}
 
-	gDayNightActive = (settings.dynamicWeather || settings.dayMinutes) && GameType == GAME_TAKEADRIVE && NumPlayers == 1;
+	settings = startSettings;
+	gDayNightActive = (settings.dynamicWeather || settings.dayMinutes) && CanSkyChange();
+
+	// a replay can also turn them on later
+	if (gDayNightActive || CanSkyChange() && IsSkyChangedLater())
+	{
+		gTimeOfDay = settings.startTime;
+		gWeather = settings.startWeather;
+		gNight = gTimeOfDay == TIME_NIGHT;
+	}
+
+	if (gDayNightActive)
+	{
+		weatherSeed = settings.seed;
+		StartDayNight();
+		preciseWetness = gWeather == WEATHER_RAIN ? WETNESS_MAX * WETNESS_PRECISION : 0;
+	}
+
+	// A new level loads the sky and the textures later, a restart needs them back.
+	// They could have changed even if the options are off now
+	if (NewLevel == 0)
+		ResetSky();
+}
+
+// Call it at the beginning of a step, in the game and in its replay. 0 turns an option off
+void ChangeDayNight(int dynamicWeather, int dayMinutes)
+{
+	int weatherChanged = dynamicWeather != settings.dynamicWeather;
+	int timeChanged = dayMinutes != settings.dayMinutes;
+
+	if (!CanSkyChange() || !weatherChanged && !timeChanged)
+		return;
+
+	// the pause menu and replays load it earlier, so it's only for when there was not enough memory
+	if (!skyData)
+		return;
+
+	settings.dynamicWeather = dynamicWeather;
+	settings.dayMinutes = dayMinutes;
 
 	if (!gDayNightActive)
 	{
-		ClearMem((char*)&settings, sizeof(settings));
+		gDayNightActive = 1;
+
+		// not the same weather every time it's turned on
+		weatherSeed = settings.seed + CameraCnt;
+		StartDayNight();
+		preciseWetness = MIN(wetness, WETNESS_MAX) * WETNESS_PRECISION;
 		return;
 	}
 
-	gTimeOfDay = settings.startTime;
-	gWeather = currentWeather = settings.startWeather;
-	gNight = gTimeOfDay == TIME_NIGHT;
-
-	// day and night start from the middle, or it takes too long to see a change
-	timeStep = gTimeOfDay == TIME_DAY || gTimeOfDay == TIME_NIGHT ? GetTimeLength() / 2 : 0;
-
-	weatherSeed = settings.seed;
-
-	if (gWeather == WEATHER_RAIN)
-		SetWeatherStage(STAGE_RAIN);
-	else if (gWeather == WEATHER_WET)
-		SetWeatherStage(STAGE_CLOUDS_BEFORE_RAIN);
-	else
-		SetWeatherStage(STAGE_CLEAR);
-
-	overcastSteps = gWeather != WEATHER_NONE ? SKY_FADE_STEPS : 0;
-	rainSteps = gWeather == WEATHER_RAIN ? RAIN_FADE_STEPS : 0;
-	preciseWetness = gWeather == WEATHER_RAIN ? WETNESS_MAX * WETNESS_PRECISION : 0;
-
-	// rain is never delayed
-	gEffectsTimer = 41;
-	gRainCount = 0;
-
-	// a new level loads the sky later, a restart needs it back
-	skyShown = skyNext = GetWantedSky();
-	skyFadeSteps = 0;
-
-	if (NewLevel == 0 && skyData)
-		ShowSky(skyShown);
+	// back to the start of the game, what is off can't change anymore
+	if (timeChanged && dayMinutes == 0)
+	{
+		gTimeOfDay = settings.startTime;
+		DawnCount = 0;
 
 #ifdef FEAT_DAY_NIGHT_CYCLE
-	// same for the textures of the city
-	if (NewLevel == 0 && settings.dayMinutes)
 		UpdateNight();
 #endif
+	}
+
+	if (!dynamicWeather && dayMinutes == 0)
+	{
+		gDayNightActive = 0;
+		gWeather = settings.startWeather;
+		wetness = gWeather == WEATHER_RAIN ? WETNESS_MAX : 0;
+		ResetSky();
+		return;
+	}
+
+	if (timeChanged)
+		timeStep = GetStartTimeStep();
+
+	// it changes gradually
+	if (weatherChanged && !dynamicWeather)
+		SetWeatherStage(GetStageOfWeather(settings.startWeather));
 }
 
 // Skies fade one over the other, but VRAM has room just for one.
@@ -384,25 +511,17 @@ static void FreeDayNightData(void)
 	}
 }
 
-// keeps in memory all that is needed while playing, so nothing is read from the disc later
-void LoadDayNightData(void)
+static int LoadSkies(void)
 {
 	char name[16];
 	int sky;
-
-	// it was for the previous city
-	FreeDayNightData();
-
-	if (!gDayNightActive)
-		return;
 
 	skyData = (char*)malloc(SKY_SIZE * NUM_SKIES);
 
 	if (!skyData)
 	{
 		printWarning("Day and night: not enough memory\n");
-		gDayNightActive = 0;
-		return;
+		return 0;
 	}
 
 	sprintf(name, "DATA\\SKY%d.RAW", GameLevel);
@@ -411,10 +530,66 @@ void LoadDayNightData(void)
 	for (sky = 0; sky < NUM_SKIES; sky++)
 		CreateSkyTextures(sky);
 
+	return 1;
+}
+
+static void LoadNightTextures(void)
+{
 #ifdef FEAT_DAY_NIGHT_CYCLE
-	if (settings.dayMinutes && !LoadCityTextures())
+	if (!LoadCityTextures())
 		printWarning("Day and night: can't load the textures\n");
 #endif
+}
+
+// keeps in memory all that is needed while playing, so nothing is read from the disc later
+void LoadDayNightData(void)
+{
+	// it was for the previous city
+	FreeDayNightData();
+
+	if (!gDayNightActive && !(CanSkyChange() && IsSkyChangedLater()))
+		return;
+
+	if (!LoadSkies())
+	{
+		gDayNightActive = 0;
+		return;
+	}
+
+	if (settings.dayMinutes || GetReplaySimFeatures() >> SIM_FEATURE_DAY_SHIFT)
+		LoadNightTextures();
+}
+
+static int AreNightTexturesMissing(void)
+{
+#ifdef FEAT_DAY_NIGHT_CYCLE
+	return !AreCityTexturesLoaded();
+#else
+	return 0;
+#endif
+}
+
+// the options were changed in the pause menu, and the city was loaded without them
+int IsDayNightDataMissing(void)
+{
+	int dynamicWeather, dayMinutes;
+
+	GetWantedDayNight(&dynamicWeather, &dayMinutes);
+
+	return (dynamicWeather || dayMinutes) && !skyData || dayMinutes && AreNightTexturesMissing();
+}
+
+void LoadMissingDayNightData(void)
+{
+	int dynamicWeather, dayMinutes;
+
+	GetWantedDayNight(&dynamicWeather, &dayMinutes);
+
+	if ((dynamicWeather || dayMinutes) && !skyData && !LoadSkies())
+		return;
+
+	if (dayMinutes && AreNightTexturesMissing())
+		LoadNightTextures();
 }
 
 static void StepWeather(void)
@@ -660,28 +835,28 @@ void GetSkyColour(CVECTOR* colour, int next)
 	colour->g = colour->b = MIN(MAX(blue, 26), 128);
 }
 
-// puts the settings of the last game in three numbers of the replay header
+// puts the settings at the start of the last game in three numbers of the replay header
 void SaveDayNightSettings(int* data)
 {
-	data[0] = gDayNightActive ? DAYNIGHT_REPLAY_MAGIC | (settings.dynamicWeather ? 1 : 0) : 0;
-	data[1] = (int)settings.seed;
-	data[2] = settings.startTime | settings.startWeather << 8 | settings.dayMinutes << 16;
+	data[0] = DAYNIGHT_REPLAY_MAGIC | (startSettings.dynamicWeather ? 1 : 0);
+	data[1] = (int)startSettings.seed;
+	data[2] = startSettings.startTime | startSettings.startWeather << 8 | startSettings.dayMinutes << 16;
 }
 
 void LoadDayNightSettings(int* data)
 {
-	ClearMem((char*)&settings, sizeof(settings));
+	ClearMem((char*)&startSettings, sizeof(startSettings));
 
 	if ((data[0] & ~255) != DAYNIGHT_REPLAY_MAGIC)
 		return;
 
-	settings.dynamicWeather = data[0] & 1;
-	settings.seed = (u_int)data[1];
-	settings.startTime = data[2] & 3;
-	settings.startWeather = (data[2] >> 8 & 255) % 3;
+	startSettings.dynamicWeather = data[0] & 1;
+	startSettings.seed = (u_int)data[1];
+	startSettings.startTime = data[2] & 3;
+	startSettings.startWeather = (data[2] >> 8 & 255) % 3;
 
 #ifdef FEAT_DAY_NIGHT_CYCLE
-	settings.dayMinutes = MIN(data[2] >> 16 & 0xffff, MAX_CYCLE_MINUTES);
+	startSettings.dayMinutes = MIN(data[2] >> 16 & 0xffff, MAX_CYCLE_MINUTES);
 #endif
 }
 

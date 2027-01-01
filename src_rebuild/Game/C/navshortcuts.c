@@ -189,6 +189,9 @@ extern int sdHeightOnPlane(VECTOR* pos, sdPlane* plane);
 
 NAV_SHORTCUT navShortcuts[NAV_MAX_SHORTCUTS];
 int navNumShortcuts = 0;
+static int navShortcutsLoaded = 0;		// for the current level, even if there are none
+
+extern int permanentModelSlotBitfield[MAX_MODEL_SLOTS / 32];
 NAV_SHORTCUT_POINT* navShortcutPoints = NULL;
 
 static int navNumShortcutPoints = 0;
@@ -577,6 +580,12 @@ static void NavAddBox(float x, float z, float angle, float sizeX, float sizeZ, i
 	box->top = top;
 }
 
+// if the game is already started, the other slots have models of the area where the player is
+static int NavIsPermanentModel(int type)
+{
+	return modelpointers[type] != &dummyModel && (permanentModelSlotBitfield[type >> 5] & 1 << (type & 31));
+}
+
 // models of the city areas are loaded in the game only when the player gets there
 static MODEL** NavGetAreaModels(int area)
 {
@@ -632,7 +641,7 @@ static MODEL* NavFindModel(MODEL** areaModels, int type)
 	if (type < 0 || type >= MAX_MODEL_SLOTS)
 		return NULL;
 
-	if (modelpointers[type] != &dummyModel)
+	if (NavIsPermanentModel(type))
 		return modelpointers[type];
 
 	return areaModels ? areaModels[type] : NULL;
@@ -1611,6 +1620,16 @@ static void NavClearShortcuts(void)
 	navNumShortcuts = 0;
 }
 
+static int NavAreShortcutsNeeded(void)
+{
+	return gNavigator && gNavigatorOffRoad && !gDemoLevel;
+}
+
+int AreShortcutsMissing(void)
+{
+	return NavAreShortcutsNeeded() && !navShortcutsLoaded;
+}
+
 // returns 0 if it was not possible to do it
 static int NavFindShortcuts(void)
 {
@@ -1715,10 +1734,10 @@ static u_int NavHashMap(void)
 
 	for (i = 0; i < MAX_MODEL_SLOTS; i++)
 	{
-		model = modelpointers[i];
-
-		if (model == &dummyModel)
+		if (!NavIsPermanentModel(i))
 			continue;
+
+		model = modelpointers[i];
 
 		hash = NavHash(hash, model, 3 * sizeof(short));
 
@@ -1869,9 +1888,13 @@ void NavigatorLoadShortcuts(void)
 	u_int mapHash;
 
 	NavClearShortcuts();
+	navShortcutsLoaded = 0;
 
-	if (!gNavigator || !gNavigatorOffRoad || gDemoLevel)
+	if (!NavAreShortcutsNeeded())
 		return;
+
+	// don't try again if it fails
+	navShortcutsLoaded = 1;
 
 	// size of the map is hardcoded in sdGetCell too
 	if (MAP_REGION_SIZE * MAP_CELL_SIZE != NAV_REGION_UNITS || regions_across * regions_down > NAV_MAX_REGIONS ||

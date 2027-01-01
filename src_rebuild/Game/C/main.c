@@ -60,6 +60,9 @@
 #include "state.h"
 #include "cutrecorder.h"
 
+#if ENABLE_GAME_ENCHANCEMENTS
+#include "features.h"
+#endif
 #ifdef FEAT_NAVIGATOR
 #include "navshortcuts.h"
 #endif
@@ -663,6 +666,9 @@ void State_GameInit(void* param)
 #ifdef FEAT_REALISTIC_PHYSICS
 	InitRealisticPhysics();
 #endif
+#if ENABLE_GAME_ENCHANCEMENTS
+	InitSimFeatures();
+#endif
 
 	for (i = 0; i < numPlayersToCreate; i++)
 	{
@@ -878,6 +884,10 @@ void StepSim(void)
 	int i, j;
 	int car;
 	int timeOfDay;
+
+#if ENABLE_GAME_ENCHANCEMENTS
+	StepSimFeatures();
+#endif
 
 	if (M_BIT(gTimeOfDay) & (M_BIT(TIME_DAWN) | M_BIT(TIME_DUSK)))
 	{

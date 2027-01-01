@@ -25,7 +25,8 @@ typedef struct SURVIVAL_COP_SETTINGS
 	int alwaysSpotted;    // 0 = Off, 1 = On (default 1)
 } SURVIVAL_COP_SETTINGS;
 
-extern int gSurvivalCopTweaks;
+extern int gSurvivalCopTweaks;			// setting from config.ini
+extern int gSurvivalCopTweaksActive;	// used in the current game
 extern SURVIVAL_COP_SETTINGS gSurvivalCopSettings;
 #endif
 

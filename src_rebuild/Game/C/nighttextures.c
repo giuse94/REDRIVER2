@@ -62,6 +62,13 @@ static int nightShown = 0;		// the textures in use
 static int overheadPage = -1;
 static RECT16 overheadRect;
 
+static int numCityPages = 0;	// loaded in both versions
+
+int AreCityTexturesLoaded(void)
+{
+	return numCityPages > 0;
+}
+
 // the city in use has the textures of the other version
 int IsCityReplaced(void)
 {
@@ -255,6 +262,7 @@ void FreeCityTextures(void)
 	int i;
 
 	nightLoaded = nightShown = 0;
+	numCityPages = 0;
 
 	for (i = 0; i < MAX_CITY_PAGES; i++)
 	{
@@ -317,6 +325,8 @@ int LoadCityTextures(void)
 	overheadRect.y = ((details.tpageid & 16) << 4) + details.coords.v0;
 	overheadRect.w = 32;
 	overheadRect.h = 128;
+
+	numCityPages = count;
 
 	return count > 0;
 }

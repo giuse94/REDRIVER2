@@ -50,6 +50,7 @@ int speed2[] = { 238, 266, 294 };
 
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
 int gSurvivalCopTweaks = 0;
+int gSurvivalCopTweaksActive = 0;
 SURVIVAL_COP_SETTINGS gSurvivalCopSettings = { 2, 4596, 4596, 1024, 0, 1, 1, 1 };
 #endif
 
@@ -291,7 +292,7 @@ void InitCops(void)
 	else if (GameType == GAME_SURVIVAL)
 	{
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
-		if (gSurvivalCopTweaks)
+		if (gSurvivalCopTweaksActive)
 		{
 			gCopRespawnTime = gSurvivalCopSettings.respawnTime;
 			gCopDesiredSpeedScale = gSurvivalCopSettings.speedScale;
@@ -793,7 +794,7 @@ void ControlCopDetection(void)
 		player_position_known = 2;
 
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
-	CopsCanSeePlayer = (GameType == GAME_SURVIVAL) && (!gSurvivalCopTweaks || gSurvivalCopSettings.alwaysSpotted);
+	CopsCanSeePlayer = (GameType == GAME_SURVIVAL) && (!gSurvivalCopTweaksActive || gSurvivalCopSettings.alwaysSpotted);
 #else
 	CopsCanSeePlayer = (GameType == GAME_SURVIVAL);
 #endif

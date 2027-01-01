@@ -5,6 +5,7 @@
 
 extern int LoadCityTextures(void);
 extern void FreeCityTextures(void);
+extern int AreCityTexturesLoaded(void);
 
 extern void SetCityTextures(int night);
 extern void UpdateSpooledTexture(int tpage);

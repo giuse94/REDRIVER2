@@ -594,7 +594,7 @@ void LoadMission(int missionnum)
 		{
 			gDontPingInCops = 0;
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
-			gBatterPlayer = gSurvivalCopTweaks ? gSurvivalCopSettings.batterPlayer : 1;
+			gBatterPlayer = gSurvivalCopTweaksActive ? gSurvivalCopSettings.batterPlayer : 1;
 #else
 			gBatterPlayer = 1;
 #endif
@@ -619,7 +619,7 @@ void LoadMission(int missionnum)
 	if (GameType == GAME_SURVIVAL)
 	{
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
-		gCopData.immortal = gSurvivalCopTweaks ? gSurvivalCopSettings.immortal : 1;
+		gCopData.immortal = gSurvivalCopTweaksActive ? gSurvivalCopSettings.immortal : 1;
 #else
 		gCopData.immortal = 1;
 #endif
@@ -1926,7 +1926,7 @@ void MRSetVariable(MR_THREAD *thread, u_int var, int value)
 			{
 				gDontPingInCops = 0;
 #ifdef FEAT_SURVIVAL_COP_TWEAKS
-				gBatterPlayer = gSurvivalCopTweaks ? gSurvivalCopSettings.batterPlayer : 1;
+				gBatterPlayer = gSurvivalCopTweaksActive ? gSurvivalCopSettings.batterPlayer : 1;
 #else
 				gBatterPlayer = 1;
 #endif

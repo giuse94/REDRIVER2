@@ -1688,6 +1688,10 @@ static int NavLinkShortcuts(void)
 {
 	int i;
 
+	// they stay in memory when the option is turned off while playing
+	if (!gNavigatorOffRoad)
+		return 1;
+
 	for (i = 0; i < navNumShortcuts; i++)
 	{
 		if (!NavLinkShortcut(&navShortcuts[i], &navShortcutPoints[navShortcuts[i].firstPoint]))

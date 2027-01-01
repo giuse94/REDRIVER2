@@ -26,5 +26,9 @@ extern void ControlMenu();
 
 void SaveReplay(int direction);
 
+#if ENABLE_GAME_ENCHANCEMENTS
+extern void ShowPauseMessage(char* header, char* text);
+#endif
+
 
 #endif

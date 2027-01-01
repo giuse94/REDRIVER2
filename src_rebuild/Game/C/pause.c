@@ -15,6 +15,9 @@
 #include "platform.h"
 #include "loadsave.h"
 #include "cutrecorder.h"
+#if ENABLE_GAME_ENCHANCEMENTS
+#include "features.h"
+#endif
 
 #define REPLAY_NAME_LEN		16
 #define SCORE_NAME_LEN		5
@@ -56,6 +59,9 @@ struct MENU_ITEM
 	pauseFunc func;
 	EXIT_VALUE ExitValue;
 	MENU_HEADER* SubMenu;
+#if ENABLE_GAME_ENCHANCEMENTS
+	FEATURE* Feature;
+#endif
 };
 
 struct MENU_HEADER
@@ -102,6 +108,9 @@ enum MenuItemType
 	PAUSE_TYPE_DIRFUNC		= (1 << 2),		// function calling with direction (left/right)
 	PAUSE_TYPE_SFXVOLUME	= (1 << 3),
 	PAUSE_TYPE_MUSICVOLUME	= (1 << 4),
+#if ENABLE_GAME_ENCHANCEMENTS
+	PAUSE_TYPE_FEATURE		= (1 << 5),		// [A] shows On or Off
+#endif
 	PAUSE_TYPE_SUBMENU		= (1 << 6),
 	PAUSE_TYPE_ENDITEMS		= (1 << 7),
 };
@@ -485,6 +494,115 @@ MENU_HEADER InvalidMultiPadHeader =
 	InvalidMultiPadItems
 };
 
+#if ENABLE_GAME_ENCHANCEMENTS
+#define MAX_PAUSE_ITEMS		16
+#define MAX_FEATURE_ITEMS	12		// more than that don't fit on the screen
+
+static char* FeatureGroupNames[NUM_FEATURE_GROUPS] = { "Driving", "Map and HUD", "Other" };
+
+static MENU_ITEM FeatureItems[NUM_FEATURE_GROUPS][MAX_FEATURE_ITEMS + 1];
+static MENU_HEADER FeatureHeaders[NUM_FEATURE_GROUPS];
+
+static MENU_ITEM FeatureGroupItems[NUM_FEATURE_GROUPS + 1];
+static MENU_HEADER FeaturesHeader = { "Features", { 0, 0, 0, 0 }, 0u, FeatureGroupItems };
+
+static MENU_ITEM PauseWithFeaturesItems[MAX_PAUSE_ITEMS];
+static MENU_HEADER PauseWithFeaturesHeader;
+
+static const MENU_ITEM EndItem = { NULL, PAUSE_TYPE_ENDITEMS, 0u, NULL, MENU_QUIT_NONE, NULL };
+
+// [A] makes a menu for every group of features. Returns the number of groups
+static int InitFeatureMenus(void)
+{
+	MENU_ITEM* item;
+	FEATURE* feature;
+	int group, numItems, numGroups;
+
+	numGroups = 0;
+
+	for (group = 0; group < NUM_FEATURE_GROUPS; group++)
+	{
+		numItems = 0;
+
+		for (feature = gFeatures; feature->name; feature++)
+		{
+			if (feature->group != group || numItems == MAX_FEATURE_ITEMS)
+				continue;
+
+			item = &FeatureItems[group][numItems++];
+			item->Text = feature->name;
+			item->Type = PAUSE_TYPE_FEATURE;
+			item->Feature = feature;
+		}
+
+		if (numItems == 0)
+			continue;
+
+		FeatureItems[group][numItems] = EndItem;
+
+		FeatureHeaders[group].Title = FeatureGroupNames[group];
+		FeatureHeaders[group].MenuItems = FeatureItems[group];
+
+		item = &FeatureGroupItems[numGroups++];
+		item->Text = FeatureGroupNames[group];
+		item->Type = PAUSE_TYPE_SUBMENU;
+		item->Justify = 2;
+		item->SubMenu = &FeatureHeaders[group];
+	}
+
+	FeatureGroupItems[numGroups] = EndItem;
+
+	return numGroups;
+}
+
+// [A] copies the menu and adds the features before its last item, which is Exit
+static MENU_HEADER* AddFeaturesToMenu(MENU_HEADER* menu)
+{
+	MENU_ITEM* item;
+	int i, numItems;
+
+	numItems = 0;
+
+	while (menu->MenuItems[numItems].Type != PAUSE_TYPE_ENDITEMS)
+		numItems++;
+
+	// with the new item and the end
+	if (numItems == 0 || numItems + 2 > MAX_PAUSE_ITEMS || InitFeatureMenus() == 0)
+		return menu;
+
+	for (i = 0; i < numItems - 1; i++)
+		PauseWithFeaturesItems[i] = menu->MenuItems[i];
+
+	item = &PauseWithFeaturesItems[numItems - 1];
+	item->Text = FeaturesHeader.Title;
+	item->Type = PAUSE_TYPE_SUBMENU;
+	item->Justify = 2;
+	item->SubMenu = &FeaturesHeader;
+
+	PauseWithFeaturesItems[numItems] = menu->MenuItems[numItems - 1];
+	PauseWithFeaturesItems[numItems + 1] = EndItem;
+
+	PauseWithFeaturesHeader.Title = menu->Title;
+	PauseWithFeaturesHeader.MenuItems = PauseWithFeaturesItems;
+
+	return &PauseWithFeaturesHeader;
+}
+
+// [A] shows the message until the next call, which can be with NULL to hide it
+void ShowPauseMessage(char* header, char* text)
+{
+	gDisplayedMessage.header = header;
+	gDisplayedMessage.text = text;
+	gDisplayedMessage.show = header ? -1 : 0;
+
+	if (header)
+	{
+		// one for each buffer
+		DrawGame();
+		DrawGame();
+	}
+}
+#endif // ENABLE_GAME_ENCHANCEMENTS
 
 u_char gCurrentTextChar = 0;
 typedef void(*OnEntryComplete)(void* data, char* text);
@@ -815,6 +933,11 @@ int MaxMenuStringLength(MENU_HEADER *pMenu)
 		if (pItems->Type & (PAUSE_TYPE_SFXVOLUME | PAUSE_TYPE_MUSICVOLUME)) 
 			temp = temp + StringWidth(" 100");
 
+#if ENABLE_GAME_ENCHANCEMENTS
+		if (pItems->Type & PAUSE_TYPE_FEATURE)
+			temp = temp + StringWidth("     Off");
+#endif
+
 		if (temp > max)
 			max = temp;
 
@@ -889,6 +1012,12 @@ void InitaliseMenu(PAUSEMODE mode)
 			}
 			else 
 				pNewMenu = &MultiplayerPauseHeader;
+
+#if ENABLE_GAME_ENCHANCEMENTS
+			// a replay has to use the features it was recorded with
+			if (gInGameCutsceneActive == 0 && NoPlayerControl == 0)
+				pNewMenu = AddFeaturesToMenu(pNewMenu);
+#endif
 
 			break;
 		case PAUSEMODE_GAMEOVER:
@@ -1109,6 +1238,13 @@ void DrawVisibleMenus(void)
 			else if (pItem->Type & PAUSE_TYPE_MUSICVOLUME)
 				OutputString(MusicVolumeText, 1, itemXpos + width + 10, ypos, menuWidth, r, 128, b);
 		}
+#if ENABLE_GAME_ENCHANCEMENTS
+		else if (pItem->Type & PAUSE_TYPE_FEATURE)
+		{
+			OutputString(pItem->Text, 1, xpos + 10, ypos, menuWidth, r, 128, b);
+			OutputString(*pItem->Feature->setting ? (char*)"On" : (char*)"Off", 4, xpos + menuWidth - 10, ypos, menuWidth, r, 128, b);
+		}
+#endif
 		else
 		{
 			OutputString(GET_GAME_TXT(pItem->Text), pItem->Justify, xpos, ypos, menuWidth, r, 128, b);
@@ -1267,6 +1403,12 @@ void ControlMenu(void)
 
 		ActiveItem[VisibleMenu] = &ActiveMenu->MenuItems[ActiveMenuItem];
 	}
+#if ENABLE_GAME_ENCHANCEMENTS
+	else if ((pItem->Type & PAUSE_TYPE_FEATURE) && (paddata & (MPAD_CROSS | MPAD_D_LEFT | MPAD_D_RIGHT)))
+	{
+		ToggleFeature(pItem->Feature);
+	}
+#endif
 	else if (paddata & MPAD_CROSS)
 	{
 		// Enter submenu

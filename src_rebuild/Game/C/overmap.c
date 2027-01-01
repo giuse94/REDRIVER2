@@ -475,6 +475,14 @@ void ProcessOverlayLump(char *lump_ptr, int lump_size)
 #endif
 }
 
+#ifdef FEAT_MODERN_MINIMAP
+// [A] the texture stays in memory when the option is turned off while playing
+static int IsModernMinimapShown(void)
+{
+	return gModernMinimap && minimapTexture;
+}
+#endif
+
 // [A] unpacks the tile to MapBuffer. Was a part of LoadMapTile
 static void UnpackMapTile(int x, int y)
 {
@@ -521,7 +529,7 @@ void LoadMapTile(int tpage, int x, int y)
 static int GetMinimapScale(void)
 {
 #ifdef FEAT_MODERN_MINIMAP
-	if (minimapTexture)
+	if (IsModernMinimapShown())
 		return overlaidmaps[GameLevel].scale * minimapRange;
 #endif
 
@@ -622,7 +630,7 @@ void TiltMinimapPoint(float *x, float *y)
 	float centerX, centerY, dx, dy, depth;
 
 	// the usual minimap is flat
-	if (!minimapTexture)
+	if (!IsModernMinimapShown())
 		return;
 
 	centerX = gMapXOffset + MAP_SIZE_W / 2;
@@ -1483,7 +1491,7 @@ void DrawOverheadMap(void)
 	SetMapPos();	
 
 #ifdef FEAT_MODERN_MINIMAP
-	if (minimapTexture)
+	if (IsModernMinimapShown())
 		UpdateMinimapZoom();
 #endif
 
@@ -1703,7 +1711,7 @@ void DrawOverheadMap(void)
 	}
 
 #ifdef FEAT_MODERN_MINIMAP
-	if (minimapTexture)
+	if (IsModernMinimapShown())
 	{
 		DrawMinimapTexture();
 
