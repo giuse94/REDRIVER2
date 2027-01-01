@@ -38,6 +38,9 @@
 #ifdef FEAT_TIMER_TENTHS
 #include "C/mdraw.h"
 #endif
+#ifdef FEAT_FUEL
+#include "C/fuel.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -632,6 +635,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_MINIMAP_NORTH_AT_EDGE
 		ini_sget(config, "game", "minimapNorthAtEdge", "%d", &gMinimapNorthAtEdge);
+#endif
+#ifdef FEAT_FUEL
+		ini_sget(config, "game", "fuelConsumption", "%d", &gFuelConsumption);
 #endif
 		
 	

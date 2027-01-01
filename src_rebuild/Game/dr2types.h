@@ -540,6 +540,10 @@ typedef struct _CAR_DATA
 	short wheel_angle;
 	u_short totalDamage;
 	int lastPad;
+#ifdef FEAT_FUEL
+	int fuel;
+	int fuelCapacity;	// 0 if the player has never driven this car
+#endif
 } CAR_DATA;
 
 typedef struct _COP_DATA
@@ -583,6 +587,9 @@ struct SAVED_PLAYER_POS
 	u_int felony;
 	u_short totaldamage;
 	short damage[6];
+#ifdef FEAT_FUEL
+	u_short fuel;		// fuel level, 0 if not stored. It was padding, so the size is the same
+#endif
 };
 
 struct SAVED_CAR_POS

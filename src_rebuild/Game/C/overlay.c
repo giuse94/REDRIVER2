@@ -18,6 +18,9 @@
 #ifdef FEAT_NAVIGATOR
 #include "navigator.h"
 #endif
+#ifdef FEAT_FUEL
+#include "fuel.h"
+#endif
 
 COLOUR_BAND felonyColour[3] =
 {
@@ -115,6 +118,10 @@ void InitOverlays(void)
 	ProxyBar.active = 0;
 
 	InitOverheadMap();
+
+#ifdef FEAT_FUEL
+	InitFuelBar();
+#endif
 
 #ifdef FEAT_NAVIGATOR
 	NavigatorReset();
@@ -733,6 +740,10 @@ void DisplayOverlays(void)
 		}
 
 		DrawPercentageBar(&DamageBar);
+
+#ifdef FEAT_FUEL
+		DrawFuelBar();
+#endif
 
 		DrawDrivingGameOverlays();
 		DrawOverheadMap();

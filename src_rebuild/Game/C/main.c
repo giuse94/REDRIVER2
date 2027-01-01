@@ -63,6 +63,9 @@
 #ifdef FEAT_NAVIGATOR
 #include "navshortcuts.h"
 #endif
+#ifdef FEAT_FUEL
+#include "fuel.h"
+#endif
 
 int levelstartpos[8][4] = {
 	{ 4785, -1024, -223340, 0},
@@ -640,6 +643,9 @@ void State_GameInit(void* param)
 
 	InitDrivingGames();
 	InitThrownBombs();
+#ifdef FEAT_FUEL
+	InitFuel();
+#endif
 
 	for (i = 0; i < numPlayersToCreate; i++)
 	{

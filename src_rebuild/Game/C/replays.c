@@ -11,6 +11,9 @@
 #include "camera.h"
 #include "civ_ai.h"
 #include "cutrecorder.h"
+#ifdef FEAT_FUEL
+#include "fuel.h"
+#endif
 
 char AnalogueUnpack[16] = { 
 	0, -51, -63, -75, -87, -99, -111, -123,
@@ -136,6 +139,11 @@ int SaveReplayToBuffer(char *buffer)
 	header->wantedCar[1] = wantedCar[1];
 
 	header->SavedData = MissionEndData;
+
+#ifdef FEAT_FUEL
+	header->reserved2[0] = gFuelActive ? FUEL_REPLAY_MAGIC : 0;
+	header->reserved2[1] = gHaveStoredData ? MissionStartData.PlayerPos.fuel : 0;
+#endif
 
 	// write each stream data
 	for (int i = 0; i < NumPlayers; i++)
@@ -274,6 +282,11 @@ int LoadReplayFromBuffer(char *buffer)
 		memcpy((u_char*)&MissionStartData, (u_char*)pt, sizeof(MISSION_DATA));
 		gHaveStoredData = 1;
 	}
+
+#ifdef FEAT_FUEL
+	gFuelActive = header->reserved2[0] == FUEL_REPLAY_MAGIC;
+	MissionStartData.PlayerPos.fuel = gFuelActive ? header->reserved2[1] : 0;
+#endif
 
 	return 1;
 }

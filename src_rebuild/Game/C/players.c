@@ -13,6 +13,9 @@
 #include "sound.h"
 #include "felony.h"
 #include "shadow.h"
+#ifdef FEAT_FUEL
+#include "fuel.h"
+#endif
 
 PLAYER player[MAX_PLAYERS];
 
@@ -43,6 +46,11 @@ void InitPlayer(PLAYER *locPlayer, CAR_DATA *cp, char carCtrlType, int direction
 		InitCar(cp, direction, startPos, carCtrlType, model, palette & 255, &locPlayer->padid);
 
 		ResetTyreTracks(cp, playerId);
+
+#ifdef FEAT_FUEL
+		if (locPlayer == &MainPlayer)
+			SetStartCarFuel(cp);
+#endif
 
 		cp->controlFlags |= CONTROL_FLAG_WAS_PARKED | CONTROL_FLAG_PLAYER_START_CAR; // [A] car is owned by player
 		
@@ -205,6 +213,10 @@ void ChangePedPlayerToCar(int playerID, CAR_DATA *newCar)
 		newCar->controlType = CONTROL_TYPE_PLAYER;
 		newCar->ai.padid = &lPlayer->padid;
 		newCar->hndType = 0;
+
+#ifdef FEAT_FUEL
+		SetEnteredCarFuel(newCar);
+#endif
 
 		if (playerID == 0 
 #if ENABLE_GAME_FIXES

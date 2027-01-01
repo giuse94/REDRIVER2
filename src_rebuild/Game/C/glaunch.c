@@ -628,6 +628,11 @@ void State_GameComplete(void* param)
 			WantedGameMode = GAMEMODE_NORMAL;
 			NewLevel = 0;
 
+#ifdef FEAT_FUEL
+			// full tank, even if the mission continues from the previous one
+			MissionStartData.PlayerPos.fuel = 0;
+#endif
+
 			GetRandomChase();
 
 			break;

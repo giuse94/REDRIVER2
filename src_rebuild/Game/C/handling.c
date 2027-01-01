@@ -18,6 +18,9 @@
 #include "gamesnd.h"
 #include "pedest.h"
 #include "ai.h"
+#ifdef FEAT_FUEL
+#include "fuel.h"
+#endif
 #include "sound.h"
 #include "glaunch.h"
 #include "shadow.h"
@@ -1162,6 +1165,10 @@ void ProcessCarPad(CAR_DATA* cp, u_int pad, char PadSteer, char use_analogue)
 
 	if (cp->hd.autoBrake > 90)
 		cp->hd.autoBrake = 90;
+
+#ifdef FEAT_FUEL
+	pad = ProcessFuel(cp, pad);
+#endif
 
 	// handle burnouts or handbrake
 	if (pad & CAR_PAD_HANDBRAKE)

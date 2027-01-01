@@ -18,6 +18,9 @@
 #ifdef FEAT_NAVIGATOR
 #include "navigator.h"
 #endif
+#ifdef FEAT_FUEL
+#include "fuel.h"
+#endif
 
 int gDisplayPosition = 0;
 
@@ -144,7 +147,12 @@ void DrawMission(void)
 			if (gOutOfTape)
 			{
 				SetTextColour(128, 128, 64);
+#ifdef FEAT_FUEL
+				// above the fuel bar
+				PrintString(G_LTXT(GTXT_OutOfTape), gOverlayXPos, SCREEN_H - (IsFuelBarVisible() ? 40 : 20));
+#else
 				PrintString(G_LTXT(GTXT_OutOfTape), gOverlayXPos, SCREEN_H - 20);
+#endif
 			}
 		}
 	}

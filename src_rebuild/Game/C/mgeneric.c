@@ -7,6 +7,9 @@
 #include "felony.h"
 #include "replays.h"
 #include "system.h"
+#ifdef FEAT_FUEL
+#include "fuel.h"
+#endif
 
 // [D] [T]
 void StorePlayerPosition(SAVED_PLAYER_POS *data)
@@ -28,6 +31,9 @@ void StorePlayerPosition(SAVED_PLAYER_POS *data)
 
 		data->totaldamage = cp->totalDamage;
 		data->felony = cp->felonyRating;
+#ifdef FEAT_FUEL
+		data->fuel = GetFuelLevelToSave(cp);
+#endif
 	
 		data->damage[0] = cp->ap.damage[0];
 		data->damage[1] = cp->ap.damage[1];
