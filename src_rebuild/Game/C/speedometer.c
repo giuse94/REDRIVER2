@@ -29,7 +29,7 @@
 
 int gSpeedometer = 0;
 
-#define SPEEDO_RADIUS			38		// of the dark disc, in PSX pixels. Everything else scales from it
+#define SPEEDO_RADIUS			30		// of the dark disc, in PSX pixels. Everything else scales from it
 #define SPEEDO_BOTTOM			(SCREEN_H - 15)	// in line with the minimap
 
 #define SPEEDO_PI				3.14159265f
@@ -44,7 +44,7 @@ int gSpeedometer = 0;
 #define REVS_WIDTH				0.075f
 
 #define FUEL_START				-144.0f
-#define FUEL_SWEEP				108.0f
+#define FUEL_SWEEP				76.0f
 #define FUEL_RADIUS				1.13f
 #define FUEL_WIDTH				0.07f
 #define FUEL_RESERVE			0.15f	// same as in fuel.c
