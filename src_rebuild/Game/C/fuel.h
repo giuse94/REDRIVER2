@@ -13,6 +13,7 @@ extern void InitFuelBar(void);
 
 extern void SetStartCarFuel(CAR_DATA* cp);
 extern void SetEnteredCarFuel(CAR_DATA* cp);
+extern int GetFuelLevel(CAR_DATA* cp);
 extern int GetFuelLevelToSave(CAR_DATA* cp);
 
 extern u_int ProcessFuel(CAR_DATA* cp, u_int pad);

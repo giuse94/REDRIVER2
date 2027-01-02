@@ -50,6 +50,9 @@
 #ifdef FEAT_CINEMATIC_CAR_CAMERA
 #include "C/carcamera.h"
 #endif
+#ifdef FEAT_SPEEDOMETER
+#include "C/speedometer.h"
+#endif
 
 #include "utils/ini.h"
 
@@ -662,6 +665,9 @@ int main(int argc, char** argv)
 #endif
 #ifdef FEAT_CINEMATIC_CAR_CAMERA
 		ini_sget(config, "game", "cinematicCarCamera", "%d", &gCinematicCarCamera);
+#endif
+#ifdef FEAT_SPEEDOMETER
+		ini_sget(config, "game", "speedometer", "%d", &gSpeedometer);
 #endif
 		
 	

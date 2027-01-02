@@ -56,6 +56,7 @@
 #define FEAT_MODERN_MINIMAP
 #define FEAT_DYNAMIC_WEATHER
 #define FEAT_DAY_NIGHT_CYCLE
+#define FEAT_SPEEDOMETER
 #endif
 #endif
 

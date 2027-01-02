@@ -21,6 +21,9 @@
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
+#ifdef FEAT_SPEEDOMETER
+#include "speedometer.h"
+#endif
 
 int gDisplayPosition = 0;
 
@@ -147,6 +150,12 @@ void DrawMission(void)
 			if (gOutOfTape)
 			{
 				SetTextColour(128, 128, 64);
+#ifdef FEAT_SPEEDOMETER
+				// above the dial
+				if (GetSpeedometerTop() < SCREEN_H)
+					PrintString(G_LTXT(GTXT_OutOfTape), gOverlayXPos, GetSpeedometerTop() - 20);
+				else
+#endif
 #ifdef FEAT_FUEL
 				// above the fuel bar
 				PrintString(G_LTXT(GTXT_OutOfTape), gOverlayXPos, SCREEN_H - (IsFuelBarVisible() ? 40 : 20));

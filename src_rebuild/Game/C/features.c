@@ -29,6 +29,9 @@
 #ifdef FEAT_CINEMATIC_CAR_CAMERA
 #include "carcamera.h"
 #endif
+#ifdef FEAT_SPEEDOMETER
+#include "speedometer.h"
+#endif
 #ifdef FEAT_NAVIGATOR
 #include "navigator.h"
 #include "navshortcuts.h"
@@ -153,6 +156,9 @@ FEATURE gFeatures[] =
 #endif
 #ifdef FEAT_FAST_FULLSCREEN_MAP
 	{ "Fast fullscreen map", FEATURE_HUD, &gFastFullscreenMap, 1, NULL },
+#endif
+#ifdef FEAT_SPEEDOMETER
+	{ "Speedometer", FEATURE_HUD, &gSpeedometer, 1, NULL },
 #endif
 #ifdef FEAT_TIMER_TENTHS
 	{ "Tenths in timers", FEATURE_HUD, &gTimerTenths, 1, NULL },

@@ -21,6 +21,9 @@
 #ifdef FEAT_FUEL
 #include "fuel.h"
 #endif
+#ifdef FEAT_SPEEDOMETER
+#include "speedometer.h"
+#endif
 
 COLOUR_BAND felonyColour[3] =
 {
@@ -710,6 +713,10 @@ void DisplayOverlays(void)
 
 	if (NoPlayerControl || gInGameCutsceneActive || gInGameCutsceneDelay)
 		return;
+
+#ifdef FEAT_SPEEDOMETER
+	DrawSpeedometer();
+#endif
 
 	if (NumPlayers > 1)
 	{

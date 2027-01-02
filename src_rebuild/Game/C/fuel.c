@@ -12,6 +12,9 @@
 #include "cars.h"
 #include "overlay.h"
 #include "pad.h"
+#ifdef FEAT_SPEEDOMETER
+#include "speedometer.h"
+#endif
 
 // Levels go from 0 to ONE, so they don't depend on the capacity of the car
 #define FUEL_LEVEL_FULL			ONE
@@ -75,7 +78,7 @@ static int GetBurnScale(CAR_DATA* cp)
 	return FIXED(scale * power);
 }
 
-static int GetFuelLevel(CAR_DATA* cp)
+int GetFuelLevel(CAR_DATA* cp)
 {
 	if (cp->fuelCapacity == 0)
 		return gLastFuelLevel;
@@ -295,6 +298,12 @@ void DrawFuelBar(void)
 
 	if (!IsFuelBarVisible())
 		return;
+
+#ifdef FEAT_SPEEDOMETER
+	// the dial shows it
+	if (gSpeedometer)
+		return;
+#endif
 
 	level = GetFuelLevel(&car_data[MainPlayer.playerCarId]);
 
