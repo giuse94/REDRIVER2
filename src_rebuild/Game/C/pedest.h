@@ -83,4 +83,8 @@ extern void CalculatePedestrianInterest(LPPEDESTRIAN pPed); // 0x00071E0C
 extern int gAlwaysSayHeyOnEnterCar;
 #endif
 
+#ifdef FEAT_TANNER_SAY_HEY_ON_EXIT_CAR
+extern int gAlwaysSayHeyOnExitCar;
+#endif
+
 #endif

@@ -20,7 +20,7 @@
 #include "C/players.h"
 #include "C/time.h"
 #include "C/draw.h"
-#ifdef FEAT_TANNER_SAY_HEY_ON_ENTER_CAR
+#if defined(FEAT_TANNER_SAY_HEY_ON_ENTER_CAR) || defined(FEAT_TANNER_SAY_HEY_ON_EXIT_CAR)
 #include "C/pedest.h"
 #endif
 #ifdef FEAT_SURVIVAL_CAR_SELECT
@@ -631,6 +631,9 @@ int main(int argc, char** argv)
 		ini_sget(config, "game", "overrideContent", "%d", &gContentOverride);
 #ifdef FEAT_TANNER_SAY_HEY_ON_ENTER_CAR
 		ini_sget(config, "game", "alwaysSayHeyOnEnterCar", "%d", &gAlwaysSayHeyOnEnterCar);
+#endif
+#ifdef FEAT_TANNER_SAY_HEY_ON_EXIT_CAR
+		ini_sget(config, "game", "alwaysSayHeyOnExitCar", "%d", &gAlwaysSayHeyOnExitCar);
 #endif
 #ifdef FEAT_SURVIVAL_CAR_SELECT
 		ini_sget(config, "game", "survivalCarSelect", "%d", &gSurvivalCarSelect);

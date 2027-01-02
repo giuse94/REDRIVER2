@@ -95,6 +95,10 @@ int bKillTanner = 0;
 int gAlwaysSayHeyOnEnterCar = 0;
 #endif
 
+#ifdef FEAT_TANNER_SAY_HEY_ON_EXIT_CAR
+int gAlwaysSayHeyOnExitCar = 0;
+#endif
+
 SEATEDPTR seated_pedestrian;	// lump
 int seated_count;
 int maxSeated;
@@ -1158,6 +1162,11 @@ void SetupGetOutCar(LPPEDESTRIAN pPed, CAR_DATA* pCar, int side)
 
 	pPed->frame1 = 0;
 	carToGetIn = pCar;
+
+#ifdef FEAT_TANNER_SAY_HEY_ON_EXIT_CAR
+	if (gAlwaysSayHeyOnExitCar)
+		Start3DSoundVolPitch(-1, SOUND_BANK_TANNER, 5, pPed->position.vx, -pPed->position.vy, pPed->position.vz, 0, 0x1000); // HEY!
+#endif
 }
 
 

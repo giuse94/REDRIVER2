@@ -166,6 +166,9 @@ FEATURE gFeatures[] =
 #ifdef FEAT_TANNER_SAY_HEY_ON_ENTER_CAR
 	{ "Always say Hey", FEATURE_OTHER, &gAlwaysSayHeyOnEnterCar, 1, NULL },
 #endif
+#ifdef FEAT_TANNER_SAY_HEY_ON_EXIT_CAR
+	{ "Say Hey when exiting cars", FEATURE_OTHER, &gAlwaysSayHeyOnExitCar, 1, NULL },
+#endif
 #ifdef FEAT_CINEMATIC_CAR_CAMERA
 	{ "Cinematic car camera", FEATURE_OTHER, &gCinematicCarCamera, 1, NULL },
 #endif
